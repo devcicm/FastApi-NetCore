@@ -1,6 +1,8 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 
 namespace FastApi_NetCore.RoslynAnalyzers.Common
 {
@@ -23,7 +25,7 @@ namespace FastApi_NetCore.RoslynAnalyzers.Common
             {
                 var attributeClass = constructor.ContainingType;
                 var attributeName = attributeClass.Name;
-                
+
                 return attributeName == targetAttributeName ||
                        attributeName == targetAttributeName.Replace("Attribute", "") ||
                        (attributeName + "Attribute") == targetAttributeName;
@@ -61,6 +63,80 @@ namespace FastApi_NetCore.RoslynAnalyzers.Common
                 .Any(attr => IsAttributeOfType(attr, semanticModel, "RouteConfigurationAttribute"));
         }
 
+        /// <summary>
+        /// Verifica si una clase tiene el atributo WebSocket
+        /// </summary>
+        public static bool HasWebSocketAttribute(ClassDeclarationSyntax classDeclaration)
+        {
+            return classDeclaration.AttributeLists
+                .SelectMany(al => al.Attributes)
+                .Any(attr => attr.Name.ToString().Contains("WebSocket"));
+        }
+
+        /// <summary>
+        /// Verifica si una clase tiene el atributo Sse
+        /// </summary>
+        public static bool HasSseAttribute(ClassDeclarationSyntax classDeclaration)
+        {
+            return classDeclaration.AttributeLists
+                .SelectMany(al => al.Attributes)
+                .Any(attr => attr.Name.ToString().Contains("Sse"));
+        }
+
+        /// <summary>
+        /// Verifica si una clase tiene el atributo StreamingOptions
+        /// </summary>
+        public static bool HasStreamingOptionsAttribute(ClassDeclarationSyntax classDeclaration)
+        {
+            return classDeclaration.AttributeLists
+                .SelectMany(al => al.Attributes)
+                .Any(attr => attr.Name.ToString().Contains("StreamingOptions"));
+        }
+
+        /// <summary>
+        /// Obtiene el path de un atributo de streaming (WebSocket, Sse, RouteConfiguration)
+        /// </summary>
+        public static string? GetStreamingPath(ClassDeclarationSyntax classDeclaration, string attributeName)
+        {
+            var attr = classDeclaration.AttributeLists
+                .SelectMany(al => al.Attributes)
+                .FirstOrDefault(a => a.Name.ToString().Contains(attributeName));
+
+            if (attr?.ArgumentList?.Arguments.Count > 0)
+            {
+                var firstArg = attr.ArgumentList.Arguments[0];
+                if (firstArg.Expression is LiteralExpressionSyntax literal && literal.Token.Value is string path)
+                {
+                    return path;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Valida que un path empiece con '/'
+        /// </summary>
+        public static bool IsValidPath(string path)
+        {
+            return !string.IsNullOrWhiteSpace(path) && path.StartsWith("/");
+        }
+
+        /// <summary>
+        /// Valida que un path no tenga '//'
+        /// </summary>
+        public static bool HasNoDoubleSlashes(string path)
+        {
+            return !path.Contains("//");
+        }
+
+        /// <summary>
+        /// Valida que un path no tenga espacios
+        /// </summary>
+        public static bool HasNoSpaces(string path)
+        {
+            return !path.Contains(" ");
+        }
+
         // ===================================
         // 🏗️ POLICY VALIDATION
         // ===================================
@@ -69,30 +145,30 @@ namespace FastApi_NetCore.RoslynAnalyzers.Common
         /// Obtiene una descripción legible de las políticas globales aplicadas
         /// </summary>
         public static string GetGlobalPolicyDescription(
-            AttributeData? authorizeAttr, 
-            AttributeData? rateLimitAttr, 
+            AttributeData? authorizeAttr,
+            AttributeData? rateLimitAttr,
             AttributeData? ipRangeAttr)
         {
             var policies = new List<string>();
-            
-            if (authorizeAttr != null) 
+
+            if (authorizeAttr != null)
             {
                 var roles = GetAttributeProperty(authorizeAttr, "Roles");
                 policies.Add($"Authorization{(roles != null ? $" (Roles: {roles})" : "")}");
             }
-            
-            if (rateLimitAttr != null) 
+
+            if (rateLimitAttr != null)
             {
                 var limit = GetAttributeProperty(rateLimitAttr, "RequestLimit");
                 policies.Add($"RateLimit{(limit != null ? $" ({limit} requests)" : "")}");
             }
-            
-            if (ipRangeAttr != null) 
+
+            if (ipRangeAttr != null)
             {
                 var ranges = GetAttributeProperty(ipRangeAttr, "AllowedRanges");
                 policies.Add($"IpRange{(ranges != null ? $" ({ranges})" : "")}");
             }
-            
+
             return string.Join(", ", policies);
         }
 
@@ -103,7 +179,7 @@ namespace FastApi_NetCore.RoslynAnalyzers.Common
         {
             var namedArg = attribute.NamedArguments
                 .FirstOrDefault(arg => arg.Key == propertyName);
-                
+
             return namedArg.Value.Value?.ToString();
         }
 
@@ -135,6 +211,35 @@ namespace FastApi_NetCore.RoslynAnalyzers.Common
                     .Any(attr => attr.Name.ToString().Contains("RouteConfiguration")));
         }
 
+        /// <summary>
+        /// Verifica si una clase tiene métodos override de BaseStreamingHandler
+        /// </summary>
+        public static bool HasStreamingOverrideMethods(ClassDeclarationSyntax classDeclaration)
+        {
+            var streamingMethods = new[] { "OnConnectedAsync", "OnDisconnectedAsync", "OnMessageReceivedAsync", "OnBinaryReceivedAsync", "OnErrorAsync", "OnPingAsync" };
+            return classDeclaration.Members
+                .OfType<MethodDeclarationSyntax>()
+                .Any(method => method.Modifiers.Any(m => m.Text == "override") &&
+                              streamingMethods.Any(sm => method.Identifier.Text == sm));
+        }
+
+        /// <summary>
+        /// Verifica si una clase hereda de BaseStreamingHandler (usando SemanticModel)
+        /// </summary>
+        public static bool InheritsFromBaseStreamingHandler(INamedTypeSymbol classSymbol, SemanticModel semanticModel)
+        {
+            var current = classSymbol.BaseType;
+            while (current != null && current.Name != "object")
+            {
+                if (current.Name == "BaseStreamingHandler")
+                {
+                    return true;
+                }
+                current = current.BaseType;
+            }
+            return false;
+        }
+
         // ===================================
         // 📄 FILE AND LINE UTILITIES
         // ===================================
@@ -157,7 +262,7 @@ namespace FastApi_NetCore.RoslynAnalyzers.Common
             var lineSpan = location.GetLineSpan();
             var fileName = Path.GetFileName(lineSpan.Path);
             var lineNumber = lineSpan.StartLinePosition.Line + 1;
-            
+
             return $"{fileName}({lineNumber})";
         }
     }

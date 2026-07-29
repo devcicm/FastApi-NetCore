@@ -27,8 +27,10 @@ using FastApi_NetCore.Core.Security.WAF.Models;
 using FastApi_NetCore.Core.Security.WAF.Services;
 using FastApi_NetCore.Core.Security.WAF.Middleware;
 using FastApi_NetCore.Integrations.Redis;
+#if ENABLE_CPANEL
 using FastApi_NetCore.Core.Cpanel;
 using FastApi_NetCore.Core.Cpanel.Configuration;
+#endif
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -228,6 +230,7 @@ public partial class Program
                 // Registrar servicios para inicio MANUAL
                 services.AddSingleton<HttpService.HttpTunnelService>();
 
+#if ENABLE_CPANEL
                 services.Configure<CpanelConfig>(ctx.Configuration.GetSection("CpanelConfig"));
                 services.AddSingleton<CpanelConfig>(sp =>
                 {
@@ -243,6 +246,7 @@ public partial class Program
                     var serviceProvider = sp.GetRequiredService<IServiceProvider>();
                     return new CpanelService(config, logger, tracer, metrics, serviceProvider);
                 });
+#endif
 
              
             })
@@ -280,17 +284,25 @@ public partial class Program
         logger.LogInformation("[MAIN] Application configured with lifecycle management");
 
         var apiService = host.Services.GetRequiredService<HttpService.HttpTunnelService>();
+#if ENABLE_CPANEL
         var cpanelService = host.Services.GetRequiredService<CpanelService>();
+#endif
 
         try
         {
             if (args.Contains("--headless"))
             {
+#if ENABLE_CPANEL
                 await StartHeadlessAsync(host, logger, apiService, cpanelService);
+#endif
             }
             else
             {
+#if ENABLE_CPANEL
                 await ShowStartupMenu(host, logger, apiService, cpanelService);
+#else
+                await StartApiOnlyAsync(host, logger, apiService);
+#endif
             }
         }
         finally
@@ -301,6 +313,7 @@ public partial class Program
         }
     }
 
+#if ENABLE_CPANEL
     private static async Task ShowStartupMenu(IHost host, ILoggerService logger, HttpService.HttpTunnelService apiService, CpanelService cpanelService)
     {
         var apiRunning = false;
@@ -433,6 +446,17 @@ public partial class Program
             }
         }
     }
+#endif
+
+    private static async Task StartApiOnlyAsync(IHost host, ILoggerService logger, HttpService.HttpTunnelService apiService)
+    {
+        await apiService.StartAsync(CancellationToken.None);
+        logger.LogInformation("[MAIN] API Server iniciado en puerto 15099");
+        logger.LogInformation("[MAIN] Servidor corriendo. Presione Ctrl+C para salir...");
+        await host.RunAsync();
+    }
+
+#if ENABLE_CPANEL
     private static async Task StartHeadlessAsync(IHost host, ILoggerService logger, HttpService.HttpTunnelService apiService, CpanelService cpanelService)
     {
         logger.LogInformation("[MAIN] Starting in headless mode...");
@@ -446,6 +470,7 @@ public partial class Program
         logger.LogInformation("[MAIN] Servidores corriendo. Presione Ctrl+C para salir...");
         await host.RunAsync();
     }
+#endif
 
     private static void CheckConfiguration(IConfiguration configuration)
     {

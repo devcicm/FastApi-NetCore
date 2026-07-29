@@ -7,6 +7,7 @@ using FastApi_NetCore.Core.Extensions;
 using FastApi_NetCore.Core.Interfaces;
 using FastApi_NetCore.Core.Interfaces.Streaming;
 using FastApi_NetCore.Core.Streaming;
+using FastApi_NetCore.Features.Routing;
 using Microsoft.Extensions.Logging;
 
 namespace FastApi_NetCore.Features.Middleware
@@ -16,26 +17,48 @@ namespace FastApi_NetCore.Features.Middleware
         private readonly ILoggerService _logger;
         private readonly IConnectionRegistry _connectionRegistry;
         private readonly SseConnectionHandler _sseHandler;
+        private readonly HttpRouter _router;
+        private readonly IServiceProvider _serviceProvider;
 
         public StreamingConnectionMiddleware(
             ILoggerService logger,
             IConnectionRegistry connectionRegistry,
-            SseConnectionHandler sseHandler)
+            SseConnectionHandler sseHandler,
+            HttpRouter router,
+            IServiceProvider serviceProvider)
         {
             _logger = logger;
             _connectionRegistry = connectionRegistry;
             _sseHandler = sseHandler;
+            _router = router;
+            _serviceProvider = serviceProvider;
         }
 
         public async Task InvokeAsync(HttpListenerContext context, Func<Task> next)
         {
-            if (ShouldEstablishSse(context))
+            var path = context.Request.Url?.AbsolutePath ?? "";
+
+            if (ShouldEstablishSse(context, path))
             {
-                _logger.LogInformation($"[SSE-MIDDLEWARE] SSE connection request for path: {context.Request.Url?.AbsolutePath}");
+                _logger.LogInformation($"[SSE-MIDDLEWARE] SSE connection request for path: {path}");
 
                 try
                 {
-                    await HandleSseConnectionAsync(context);
+                    if (_router.TryGetStreamingRoute(path, out var routeInfo) && routeInfo.Value.StreamType == StreamingType.ServerSentEvents)
+                    {
+                        var handlerType = routeInfo.Value.HandlerType;
+                        var handler = _serviceProvider.GetService(handlerType) as BaseStreamingHandler;
+                        var streamingOpts = routeInfo.Value.StreamingOptions;
+
+                        if (handler != null)
+                        {
+                            await HandleSseWithHandlerAsync(context, handler, streamingOpts);
+                            return;
+                        }
+                    }
+
+                    await HandleSseBasicAsync(context);
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -48,7 +71,7 @@ namespace FastApi_NetCore.Features.Middleware
             await next();
         }
 
-        private bool ShouldEstablishSse(HttpListenerContext context)
+        private bool ShouldEstablishSse(HttpListenerContext context, string path)
         {
             var request = context.Request;
 
@@ -62,7 +85,6 @@ namespace FastApi_NetCore.Features.Middleware
             if (acceptHeader.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase))
                 return true;
 
-            var path = context.Request.Url?.AbsolutePath ?? "";
             if (path.Contains("/sse/", StringComparison.OrdinalIgnoreCase) ||
                 path.Contains("/events/", StringComparison.OrdinalIgnoreCase))
             {
@@ -72,7 +94,43 @@ namespace FastApi_NetCore.Features.Middleware
             return false;
         }
 
-        private async Task HandleSseConnectionAsync(HttpListenerContext context)
+        private async Task HandleSseWithHandlerAsync(HttpListenerContext context, BaseStreamingHandler handler, StreamingOptionsAttribute? options)
+        {
+            var keepAliveInterval = options?.KeepAliveIntervalSeconds ?? 30;
+
+            _logger.LogInformation($"[SSE-MIDDLEWARE] SSE options applied: KeepAliveInterval={keepAliveInterval}s");
+
+            var connection = await _sseHandler.EstablishConnectionAsync(context, options);
+
+            var tenantId = GetTenantIdFromContext(context);
+            connection.TenantId = tenantId;
+
+            await _connectionRegistry.RegisterAsync(connection);
+
+            _logger.LogInformation($"[SSE-MIDDLEWARE] SSE connection established with handler: {connection.ConnectionId}");
+
+            connection.SetConnected();
+            await handler.OnConnectedAsync(connection);
+
+            connection.OnClose += async (conn) =>
+            {
+                await handler.OnDisconnectedAsync(conn, 1000);
+            };
+
+            var clientCloseTask = WaitForClientCloseAsync(context, connection, keepAliveInterval);
+
+            try
+            {
+                await clientCloseTask;
+            }
+            finally
+            {
+                await _connectionRegistry.UnregisterAsync(connection.ConnectionId, 1000);
+                _logger.LogInformation($"[SSE-MIDDLEWARE] SSE connection closed: {connection.ConnectionId}");
+            }
+        }
+
+        private async Task HandleSseBasicAsync(HttpListenerContext context)
         {
             var connection = await _sseHandler.EstablishConnectionAsync(context);
 
@@ -85,8 +143,8 @@ namespace FastApi_NetCore.Features.Middleware
 
             connection.SetConnected();
 
-            var keepAliveTask = StartKeepAliveLoopAsync(connection);
-            var clientCloseTask = WaitForClientCloseAsync(context, connection);
+            var keepAliveTask = StartKeepAliveLoopAsync(connection, 30);
+            var clientCloseTask = WaitForClientCloseAsync(context, connection, 5);
 
             try
             {
@@ -100,13 +158,13 @@ namespace FastApi_NetCore.Features.Middleware
             }
         }
 
-        private async Task StartKeepAliveLoopAsync(IStreamingConnection connection)
+        private async Task StartKeepAliveLoopAsync(IStreamingConnection connection, int keepAliveIntervalSeconds = 30)
         {
             try
             {
                 while (connection.State == StreamingConnectionState.Connected)
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(30), CancellationToken.None);
+                    await Task.Delay(TimeSpan.FromSeconds(keepAliveIntervalSeconds), CancellationToken.None);
 
                     if (connection.State == StreamingConnectionState.Connected)
                     {
@@ -123,7 +181,7 @@ namespace FastApi_NetCore.Features.Middleware
             }
         }
 
-        private async Task WaitForClientCloseAsync(HttpListenerContext context, IStreamingConnection connection)
+        private async Task WaitForClientCloseAsync(HttpListenerContext context, IStreamingConnection connection, int checkIntervalSeconds = 5)
         {
             try
             {
@@ -131,7 +189,7 @@ namespace FastApi_NetCore.Features.Middleware
                 while (connection.State == StreamingConnectionState.Connected)
                 {
                     var readTask = context.Request.InputStream.ReadAsync(buffer, 0, 1);
-                    var timeoutTask = Task.Delay(TimeSpan.FromSeconds(5));
+                    var timeoutTask = Task.Delay(TimeSpan.FromSeconds(checkIntervalSeconds));
 
                     var completedTask = await Task.WhenAny(readTask, timeoutTask);
 

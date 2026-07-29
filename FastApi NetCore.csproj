@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableCpanel>true</EnableCpanel>
+    <DefineConstants>$(DefineConstants);ENABLE_CPANEL=$(EnableCpanel)</DefineConstants>
   </PropertyGroup>
 
 
@@ -58,8 +60,13 @@
   </ItemGroup>
 
   <!-- Copia de archivos estáticos de CPanel al directorio de salida -->
-  <ItemGroup>
+  <ItemGroup Condition="'$(EnableCpanel)' == 'true'">
     <Content Include="Core\Cpanel\Static\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="Core\Cpanel\Static" />
+  </ItemGroup>
+
+  <!-- CPanel source files - conditional compilation -->
+  <ItemGroup Condition="'$(EnableCpanel)' != 'true'">
+    <Compile Remove="Core\Cpanel\**\*.cs" />
   </ItemGroup>
 
   <!-- Excluir Tests de la compilación del proyecto principal -->
