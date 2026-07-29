@@ -26,6 +26,7 @@ namespace FastApi_NetCore.Features.RequestProcessing
         private long _totalEnqueued = 0;
         private long _totalProcessed = 0;
         private long _totalDropped = 0;
+        private static long _requestIdCounter;
 
         public LoadBalancedPartitionedRequestProcessor(
             ILoggerService logger,
@@ -60,7 +61,7 @@ namespace FastApi_NetCore.Features.RequestProcessing
                     Context = context,
                     Handler = handler,
                     EnqueuedAt = DateTime.UtcNow,
-                    RequestId = Guid.NewGuid().ToString("N")[..8]
+                    RequestId = Interlocked.Increment(ref _requestIdCounter).ToString("X16")
                 };
 
                 // Load balancer decide la partición óptima (evita contención)

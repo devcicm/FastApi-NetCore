@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPanel - Dashboard</title>
+    <link rel="stylesheet" href="/cpanel/css/cpanel.css">
+</head>
+<body>
+    <nav class="nav">
+        <div class="container nav-content">
+            <a href="/cpanel/dashboard.html" class="nav-brand">⚙️ CPanel</a>
+            <ul class="nav-links">
+                <li><a href="/cpanel/dashboard.html" class="active">Dashboard</a></li>
+                <li><a href="/cpanel/tenants.html">Tenants</a></li>
+                <li><a href="/cpanel/contracts.html">Contratos</a></li>
+                <li><a href="/cpanel/waf.html">WAF</a></li>
+                <li><a href="/cpanel/settings.html">Settings</a></li>
+                <li><a href="/cpanel/events.html">Events</a></li>
+            </ul>
+            <div class="flex gap-2">
+                <span id="userDisplay" class="text-muted"></span>
+                <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="main">
+        <div class="container">
+            <div class="page-header">
+                <h1 class="page-title">Dashboard</h1>
+                <p class="page-subtitle">Estado general del sistema</p>
+            </div>
+
+            <div id="alertBanner" class="alert alert-warning d-none">
+                <span id="alertMessage"></span>
+                <button class="btn btn-sm btn-warning" onclick="executeRestart()">Restart Now</button>
+                <button class="btn btn-sm btn-secondary" onclick="dismissAlert()">Dismiss</button>
+            </div>
+
+            <div class="grid grid-4">
+                <div class="metric-card">
+                    <div class="metric-value" id="apiStatus">-</div>
+                    <div class="metric-label">Estado del API</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value" id="uptime">-</div>
+                    <div class="metric-label">Uptime</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value" id="totalRequests">0</div>
+                    <div class="metric-label">Requests Totales</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value" id="activeConnections">0</div>
+                    <div class="metric-label">Conexiones Activas</div>
+                </div>
+            </div>
+
+            <div class="grid grid-3 mt-3">
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">🌐 Servidores</h2>
+                    </div>
+                    <div id="serversList">
+                        <div class="text-center text-muted">Cargando...</div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">🛡️ WAF</h2>
+                        <a href="/cpanel/waf.html" class="btn btn-sm btn-secondary">Ver Detalle</a>
+                    </div>
+                    <div class="grid grid-2">
+                        <div class="metric-card">
+                            <div class="metric-value text-danger" id="wafBlocked">0</div>
+                            <div class="metric-label">Bloqueados</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value text-warning" id="wafViolations">0</div>
+                            <div class="metric-label">Violaciones</div>
+                        </div>
+                    </div>
+                    <div class="mt-2">
+                        <p class="text-muted">Top IPs Bloqueadas:</p>
+                        <div id="topBlockedIps" class="text-muted">-</div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">📊 Métricas</h2>
+                    </div>
+                    <div class="grid grid-2">
+                        <div class="metric-card">
+                            <div class="metric-value" id="requestsPerSec">0</div>
+                            <div class="metric-label">Req/seg</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value" id="avgResponseTime">0ms</div>
+                            <div class="metric-label">Tiempo Promedio</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value" id="cpuUsage">0%</div>
+                            <div class="metric-label">CPU</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value" id="memoryUsage">0%</div>
+                            <div class="metric-label">Memoria</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-2 mt-3">
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">🏢 Tenants Activos</h2>
+                        <a href="/cpanel/tenants.html" class="btn btn-sm btn-secondary">Ver Todos</a>
+                    </div>
+                    <div id="activeTenants" class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Nombre</th>
+                                    <th>Plan</th>
+                                    <th>Estado</th>
+                                    <th>Requests</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tenantsTableBody">
+                                <tr>
+                                    <td colspan="4" class="text-center text-muted">Cargando...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">📜 Eventos Recientes</h2>
+                        <a href="/cpanel/events.html" class="btn btn-sm btn-secondary">Ver Todos</a>
+                    </div>
+                    <div id="recentEvents" class="event-list">
+                        <div class="text-center text-muted">Cargando...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <footer class="footer">
+        <div class="container">
+            <p>CPanel v1.0.0 - Sistema de Gestión Centralizada</p>
+        </div>
+    </footer>
+
+    <script>
+        let eventSource;
+        
+        function checkAuth() {
+            const token = localStorage.getItem('cpanel_token');
+            if (!token) {
+                window.location.href = '/cpanel/index.html';
+                return null;
+            }
+            return token;
+        }
+
+        function getHeaders() {
+            const token = localStorage.getItem('cpanel_token');
+            return {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            };
+        }
+
+        async function loadDashboard() {
+            const token = checkAuth();
+            if (!token) return;
+
+            const user = JSON.parse(localStorage.getItem('cpanel_user') || '{}');
+            document.getElementById('userDisplay').textContent = user.email || 'Admin';
+
+            try {
+                const [statusRes, tenantsRes, eventsRes] = await Promise.all([
+                    fetch('/cpanel/api/status', { headers: getHeaders() }),
+                    fetch('/cpanel/api/tenants?limit=5', { headers: getHeaders() }),
+                    fetch('/cpanel/api/events?limit=10', { headers: getHeaders() })
+                ]);
+
+                if (statusRes.ok) {
+                    const status = await statusRes.json();
+                    updateMetrics(status);
+                }
+
+                if (tenantsRes.ok) {
+                    const tenants = await tenantsRes.json();
+                    updateTenants(tenants);
+                }
+
+                if (eventsRes.ok) {
+                    const events = await eventsRes.json();
+                    updateEvents(events);
+                }
+
+                checkRestartStatus();
+            } catch (error) {
+                console.error('Error loading dashboard:', error);
+            }
+        }
+
+        function updateMetrics(data) {
+            document.getElementById('apiStatus').textContent = data.status || 'Healthy';
+            document.getElementById('apiStatus').className = `metric-value text-${data.status === 'Healthy' ? 'success' : 'warning'}`;
+            
+            document.getElementById('uptime').textContent = formatUptime(data.uptime);
+            document.getElementById('totalRequests').textContent = formatNumber(data.totalRequests || 0);
+            document.getElementById('activeConnections').textContent = formatNumber(data.activeConnections || 0);
+            
+            if (data.metrics) {
+                document.getElementById('requestsPerSec').textContent = (data.metrics.requestsPerSecond || 0).toFixed(1);
+                document.getElementById('avgResponseTime').textContent = `${(data.metrics.averageResponseTime || 0).toFixed(0)}ms`;
+                document.getElementById('cpuUsage').textContent = `${(data.metrics.cpuUsage || 0).toFixed(1)}%`;
+                document.getElementById('memoryUsage').textContent = `${(data.metrics.memoryUsage || 0).toFixed(1)}%`;
+            }
+
+            if (data.waf) {
+                document.getElementById('wafBlocked').textContent = formatNumber(data.waf.blockedRequests || 0);
+                document.getElementById('wafViolations').textContent = formatNumber(data.waf.violationsDetected || 0);
+                document.getElementById('topBlockedIps').innerHTML = (data.waf.topBlockedIps || [])
+                    .map(ip => `<div>${ip.ip}: ${ip.count} blocks</div>`)
+                    .join('') || '<span class="text-muted">Sin bloqueos</span>';
+            }
+        }
+
+        function updateTenants(data) {
+            const tbody = document.getElementById('tenantsTableBody');
+            const tenants = data.tenants || [];
+
+            if (tenants.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">No hay tenants activos</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = tenants.map(tenant => `
+                <tr>
+                    <td>${tenant.name}</td>
+                    <td>${tenant.planType}</td>
+                    <td><span class="status-badge status-${tenant.status === 'Active' ? 'healthy' : 'degraded'}">${tenant.status}</span></td>
+                    <td>${formatNumber(tenant.totalRequests || 0)}</td>
+                </tr>
+            `).join('');
+        }
+
+        function updateEvents(data) {
+            const container = document.getElementById('recentEvents');
+            const events = data.events || [];
+
+            if (events.length === 0) {
+                container.innerHTML = '<div class="text-center text-muted">No hay eventos recientes</div>';
+                return;
+            }
+
+            container.innerHTML = events.map(event => `
+                <div class="event-item">
+                    <span class="event-time">${new Date(event.timestamp).toLocaleString()}</span>
+                    <span class="event-type">${event.eventType || event.type || 'event'}</span>
+                    <span class="event-message">${event.message || event.body || event.title || ''}</span>
+                </div>
+            `).join('');
+        }
+
+        function addEventToList(category, eventData) {
+            const container = document.getElementById('recentEvents');
+            if (!container) return;
+
+            const eventItem = document.createElement('div');
+            eventItem.className = `event-item ${category}`;
+            eventItem.innerHTML = `
+                <span class="event-time">${new Date().toLocaleTimeString()}</span>
+                <span class="event-type">${eventData.eventType || eventData.type || category}</span>
+                <span class="event-message">${eventData.message || eventData.body || eventData.title || ''}</span>
+            `;
+
+            const existingItems = container.querySelectorAll('.event-item');
+            if (existingItems.length >= 10) {
+                existingItems[existingItems.length - 1].remove();
+            }
+
+            container.insertBefore(eventItem, container.firstChild);
+        }
+
+        async function checkRestartStatus() {
+            try {
+                const res = await fetch('/cpanel/api/restart/status', { headers: getHeaders() });
+                if (res.ok) {
+                    const status = await res.json();
+                    if (status.isRestartPending) {
+                        showAlert(`Reinicio requerido para aplicar cambios: ${status.message || 'Configuración'}`);
+                    }
+                }
+            } catch (e) {}
+        }
+
+        function showAlert(message) {
+            const banner = document.getElementById('alertBanner');
+            document.getElementById('alertMessage').textContent = message;
+            banner.classList.remove('d-none');
+        }
+
+        function dismissAlert() {
+            document.getElementById('alertBanner').classList.add('d-none');
+        }
+
+        async function executeRestart() {
+            if (!confirm('¿Está seguro de que desea reiniciar el servidor?')) return;
+            
+            try {
+                const res = await fetch('/cpanel/api/restart/execute', {
+                    method: 'POST',
+                    headers: getHeaders()
+                });
+                if (res.ok) {
+                    alert('Reinicio iniciado');
+                    dismissAlert();
+                }
+            } catch (e) {
+                alert('Error al iniciar reinicio');
+            }
+        }
+
+        function logout() {
+            localStorage.removeItem('cpanel_token');
+            localStorage.removeItem('cpanel_user');
+            window.location.href = '/cpanel/index.html';
+        }
+
+        function formatUptime(seconds) {
+            const d = Math.floor(seconds / 86400);
+            const h = Math.floor((seconds % 86400) / 3600);
+            const m = Math.floor((seconds % 3600) / 60);
+            if (d > 0) return `${d}d ${h}h`;
+            if (h > 0) return `${h}h ${m}m`;
+            return `${m}m`;
+        }
+
+        function formatNumber(num) {
+            if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+            if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
+            return num.toString();
+        }
+
+        function connectSSE() {
+            const token = localStorage.getItem('cpanel_token');
+            eventSource = new EventSource(`/cpanel/api/events/stream?token=${encodeURIComponent(token)}`);
+
+            eventSource.addEventListener('system_status', (e) => {
+                updateMetrics(JSON.parse(e.data));
+            });
+
+            eventSource.addEventListener('tenant_event', (e) => {
+                const event = JSON.parse(e.data);
+                addEventToList('tenant', event);
+            });
+
+            eventSource.addEventListener('waf_violation', (e) => {
+                incrementWafViolation(JSON.parse(e.data));
+            });
+
+            eventSource.addEventListener('waf_blocked', (e) => {
+                incrementWafBlocked(JSON.parse(e.data));
+            });
+
+            eventSource.addEventListener('waf_alert', (e) => {
+                incrementWafViolation(JSON.parse(e.data));
+            });
+
+            eventSource.onerror = () => {
+                console.log('SSE connection lost, reconnecting...');
+            };
+        }
+
+        let _wafViolations = 0;
+        let _wafBlockedCount = 0;
+
+        function incrementWafViolation(eventData) {
+            _wafViolations++;
+            const el = document.getElementById('wafViolations');
+            if (el) {
+                el.textContent = formatNumber(_wafViolations);
+            }
+            addEventToList('waf', eventData);
+        }
+
+        function incrementWafBlocked(eventData) {
+            _wafBlockedCount++;
+            const el = document.getElementById('wafBlocked');
+            if (el) {
+                el.textContent = formatNumber(_wafBlockedCount);
+            }
+            addEventToList('waf', eventData);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadDashboard();
+            connectSSE();
+        });
+    </script>
+</body>
+</html>

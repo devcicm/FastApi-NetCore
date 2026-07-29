@@ -85,7 +85,7 @@ namespace FastApi_NetCore.Handlers.System
                 {
                     HeaderName = _apiKeyConfig.HeaderName,
                     RequireApiKey = _apiKeyConfig.RequireApiKey,
-                    ValidKeysConfigured = _apiKeyConfig.ValidKeys?.Count ?? 0
+                    ValidKeysConfigured = _apiKeyConfig.StaticKeys?.Count ?? 0
                 },
                 
                 AccessInfo = new

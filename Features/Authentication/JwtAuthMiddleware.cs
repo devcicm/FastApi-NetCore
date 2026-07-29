@@ -17,6 +17,7 @@ namespace FastApi_NetCore.Features.Middleware
     public class JwtAuthMiddleware : IMiddleware
     {
         private readonly IOptions<ServerConfig> _serverConfig;
+        private static readonly JwtSecurityTokenHandler JwtTokenHandler = new();
 
         public JwtAuthMiddleware(IOptions<ServerConfig> serverConfig)
         {
@@ -103,7 +104,6 @@ namespace FastApi_NetCore.Features.Middleware
         }
         private ClaimsPrincipal ValidateToken(string token, string secretKey)
         {
-            var tokenHandler = new JwtSecurityTokenHandler();
             var validationParameters = new TokenValidationParameters
             {
                 ValidateIssuerSigningKey = true,
@@ -112,7 +112,7 @@ namespace FastApi_NetCore.Features.Middleware
                 ValidateAudience = false
             };
 
-            return tokenHandler.ValidateToken(token, validationParameters, out _);
+            return JwtTokenHandler.ValidateToken(token, validationParameters, out _);
         }
     }
 }

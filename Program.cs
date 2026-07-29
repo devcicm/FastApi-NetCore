@@ -1,8 +1,16 @@
 using FastApi_NetCore;
 using FastApi_NetCore.Core.Configuration;
+using FastApi_NetCore.Core.Contracts.Events;
+using FastApi_NetCore.Core.Contracts.Observability;
+using FastApi_NetCore.Core.Contracts.Transport;
 using FastApi_NetCore.Core.Interfaces;
+using FastApi_NetCore.Core.Interfaces.Events;
+using FastApi_NetCore.Core.Interfaces.Observability;
+using FastApi_NetCore.Core.Interfaces.Streaming;
+using FastApi_NetCore.Core.Interfaces.Transport;
 using FastApi_NetCore.Core.Security;
 using FastApi_NetCore.Core.Services.Http;
+using FastApi_NetCore.Core.Streaming;
 using FastApi_NetCore.Core.Utils;
 using FastApi_NetCore.Core.Validation;
 using FastApi_NetCore.Features.Authentication;
@@ -12,6 +20,15 @@ using FastApi_NetCore.Features.Middleware;
 using FastApi_NetCore.Features.RateLimit;
 using FastApi_NetCore.Features.RequestProcessing;
 using FastApi_NetCore.Features.Routing;
+using FastApi_NetCore.Features.Tenants.Extensions;
+using FastApi_NetCore.Core.Security.WAF;
+using FastApi_NetCore.Core.Security.WAF.Contracts;
+using FastApi_NetCore.Core.Security.WAF.Models;
+using FastApi_NetCore.Core.Security.WAF.Services;
+using FastApi_NetCore.Core.Security.WAF.Middleware;
+using FastApi_NetCore.Integrations.Redis;
+using FastApi_NetCore.Core.Cpanel;
+using FastApi_NetCore.Core.Cpanel.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -23,7 +40,7 @@ using System.Text;
 using static FastApi_NetCore.Core.Services.Http.HttpService;
 using ConfigurationManager = FastApi_NetCore.Core.Configuration.ConfigurationManager;
 
-public class Program
+public partial class Program
 {
     public static async Task Main(string[] args)
     {
@@ -92,6 +109,47 @@ public class Program
                 services.AddSingleton<ResourceManager>();
                 services.AddSingleton<StringBuilderPool>();
                 services.AddSingleton<MemoryStreamPool>();
+
+                // Registrar servicios de observabilidad (contratos unificados)
+                services.AddSingleton<ICorrelationIdAccessor, CorrelationIdAccessor>();
+                services.AddSingleton<ITracer, Tracer>();
+                services.AddSingleton<IMetricsCollector, MetricsCollector>();
+                services.AddSingleton<IEventPublisher, EventPublisher>();
+                services.AddSingleton<IMessageSerializer, JsonMessageSerializer>();
+
+                // Registrar OperationContext factory
+                services.AddScoped<IOperationContext>(provider =>
+                {
+                    var correlationAccessor = provider.GetRequiredService<ICorrelationIdAccessor>();
+                    var tracer = provider.GetRequiredService<ITracer>();
+                    return new OperationContext(correlationAccessor, tracer);
+                });
+
+                // Registrar null object implementations para fallback
+                services.AddSingleton<NullCorrelationIdAccessor>();
+                services.AddSingleton<NullTracer>();
+                services.AddSingleton<NullMetricsCollector>();
+                services.AddSingleton<NullOperationContext>();
+
+                // Multi-Tenancy (opcional - solo si está habilitado en config)
+                services.AddMultiTenancy(ctx.Configuration);
+
+                // WAF - Web Application Firewall (centralizado)
+                var wafConfig = new WafConfig { Enabled = true };
+                services.AddSingleton(wafConfig);
+                services.AddSingleton<IWafRuleProvider, WafRuleProvider>();
+                services.AddSingleton<IWafManager, WafManager>();
+                services.AddSingleton<WafReportingMiddleware>();
+
+                // Streaming Services - WebSocket & SSE
+                services.Configure<StreamingConfig>(ctx.Configuration.GetSection("StreamingConfig"));
+                services.Configure<RedisOptions>(ctx.Configuration.GetSection("RedisConfig"));
+                services.AddSingleton<IConnectionRegistry, StreamingConnectionManager>();
+                services.AddSingleton<WebSocketHandshake>();
+                services.AddSingleton<SseEventFormatter>();
+                services.AddSingleton<SseConnectionHandler>();
+                services.AddSingleton<WebSocketUpgradeMiddleware>();
+                services.AddSingleton<StreamingConnectionMiddleware>();
 
                 // Configurar las nuevas configuraciones avanzadas
                 services.Configure<PartitioningConfig>(ctx.Configuration.GetSection("PartitioningConfig"));
@@ -167,8 +225,24 @@ public class Program
                 // Registrar handlers
                 services.AddRouteHandlers();
 
-                // Registrar el servicio principal
-                services.AddHostedService<HttpService.HttpTunnelService>();
+                // Registrar servicios para inicio MANUAL
+                services.AddSingleton<HttpService.HttpTunnelService>();
+
+                services.Configure<CpanelConfig>(ctx.Configuration.GetSection("CpanelConfig"));
+                services.AddSingleton<CpanelConfig>(sp =>
+                {
+                    var config = ctx.Configuration.GetSection("CpanelConfig").Get<CpanelConfig>();
+                    return config ?? new CpanelConfig();
+                });
+                services.AddSingleton<CpanelService>(sp =>
+                {
+                    var config = sp.GetRequiredService<CpanelConfig>();
+                    var logger = sp.GetRequiredService<ILoggerService>();
+                    var tracer = sp.GetRequiredService<ITracer>();
+                    var metrics = sp.GetRequiredService<IMetricsCollector>();
+                    var serviceProvider = sp.GetRequiredService<IServiceProvider>();
+                    return new CpanelService(config, logger, tracer, metrics, serviceProvider);
+                });
 
              
             })
@@ -205,9 +279,19 @@ public class Program
         
         logger.LogInformation("[MAIN] Application configured with lifecycle management");
 
+        var apiService = host.Services.GetRequiredService<HttpService.HttpTunnelService>();
+        var cpanelService = host.Services.GetRequiredService<CpanelService>();
+
         try
         {
-            await host.RunAsync();
+            if (args.Contains("--headless"))
+            {
+                await StartHeadlessAsync(host, logger, apiService, cpanelService);
+            }
+            else
+            {
+                await ShowStartupMenu(host, logger, apiService, cpanelService);
+            }
         }
         finally
         {
@@ -216,6 +300,153 @@ public class Program
             lifecycleManager.Dispose();
         }
     }
+
+    private static async Task ShowStartupMenu(IHost host, ILoggerService logger, HttpService.HttpTunnelService apiService, CpanelService cpanelService)
+    {
+        var apiRunning = false;
+        var cpanelRunning = false;
+
+        while (true)
+        {
+            try { Console.Clear(); } catch { /* skip if no console */ }
+            Console.WriteLine("╔════════════════════════════════════════════════════════════╗");
+            Console.WriteLine("║           FASTAPI NETCORE - SERVER CONTROL PANEL          ║");
+            Console.WriteLine("╠════════════════════════════════════════════════════════════╣");
+            Console.WriteLine("║  1. Iniciar API Server (puerto 15099)                      ║");
+            Console.WriteLine("║  2. Detener API Server                                     ║");
+            Console.WriteLine("║  3. Iniciar CPanel (puerto 15100)                          ║");
+            Console.WriteLine("║  4. Detener CPanel                                         ║");
+            Console.WriteLine("║  5. Iniciar ambos servidores                               ║");
+            Console.WriteLine("║  6. Detener ambos servidores                              ║");
+            Console.WriteLine("║  7. Iniciar todo y mantener corriendo                      ║");
+            Console.WriteLine("║  0. Salir                                                  ║");
+            Console.WriteLine("╠════════════════════════════════════════════════════════════╣");
+            Console.WriteLine("║  Estado actual:                                            ║");
+            Console.WriteLine($"║    API Server:   {(apiRunning ? "✓ CORRIENDO" : "  DETENIDO")}                     ║");
+            Console.WriteLine($"║    CPanel:       {(cpanelRunning ? "✓ CORRIENDO" : "  DETENIDO")}                     ║");
+            Console.WriteLine("╚════════════════════════════════════════════════════════════╝");
+            Console.Write("\nSeleccione una opción: ");
+
+            var key = Console.ReadKey(true);
+            Console.WriteLine(key.KeyChar);
+
+            try
+            {
+                switch (key.KeyChar)
+                {
+                    case '1':
+                        if (!apiRunning)
+                        {
+                            await apiService.StartAsync(CancellationToken.None);
+                            apiRunning = true;
+                            logger.LogInformation("[MAIN] API Server iniciado en puerto 15099");
+                        }
+                        break;
+
+                    case '2':
+                        if (apiRunning)
+                        {
+                            await apiService.StopAsync(CancellationToken.None);
+                            apiRunning = false;
+                            logger.LogInformation("[MAIN] API Server detenido");
+                        }
+                        break;
+
+                    case '3':
+                        if (!cpanelRunning)
+                        {
+                            await cpanelService.StartAsync(CancellationToken.None);
+                            cpanelRunning = true;
+                            logger.LogInformation("[MAIN] CPanel iniciado en puerto 15100");
+                        }
+                        break;
+
+                    case '4':
+                        if (cpanelRunning)
+                        {
+                            await cpanelService.StopAsync(CancellationToken.None);
+                            cpanelRunning = false;
+                            logger.LogInformation("[MAIN] CPanel detenido");
+                        }
+                        break;
+
+                    case '5':
+                        if (!apiRunning)
+                        {
+                            await apiService.StartAsync(CancellationToken.None);
+                            apiRunning = true;
+                        }
+                        if (!cpanelRunning)
+                        {
+                            await cpanelService.StartAsync(CancellationToken.None);
+                            cpanelRunning = true;
+                        }
+                        logger.LogInformation("[MAIN] Ambos servidores iniciados");
+                        break;
+
+                    case '6':
+                        if (apiRunning)
+                        {
+                            await apiService.StopAsync(CancellationToken.None);
+                            apiRunning = false;
+                        }
+                        if (cpanelRunning)
+                        {
+                            await cpanelService.StopAsync(CancellationToken.None);
+                            cpanelRunning = false;
+                        }
+                        logger.LogInformation("[MAIN] Ambos servidores detenidos");
+                        break;
+
+                    case '7':
+                        if (!apiRunning)
+                        {
+                            await apiService.StartAsync(CancellationToken.None);
+                            apiRunning = true;
+                        }
+                        if (!cpanelRunning)
+                        {
+                            await cpanelService.StartAsync(CancellationToken.None);
+                            cpanelRunning = true;
+                        }
+                        logger.LogInformation("[MAIN] Servidores corriendo. Presione Ctrl+C para salir...");
+                        await host.RunAsync();
+                        return;
+
+                    case '0':
+                        if (apiRunning) await apiService.StopAsync(CancellationToken.None);
+                        if (cpanelRunning) await cpanelService.StopAsync(CancellationToken.None);
+                        logger.LogInformation("[MAIN] Saliendo...");
+                        return;
+
+                    default:
+                        Console.WriteLine("Opción no válida");
+                        await Task.Delay(1000);
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError($"[MAIN] Error: {ex.Message}");
+                Console.WriteLine($"Error: {ex.Message}");
+                await Task.Delay(2000);
+            }
+        }
+    }
+    private static async Task StartHeadlessAsync(IHost host, ILoggerService logger, HttpService.HttpTunnelService apiService, CpanelService cpanelService)
+    {
+        logger.LogInformation("[MAIN] Starting in headless mode...");
+
+        await apiService.StartAsync(CancellationToken.None);
+        logger.LogInformation("[MAIN] API Server iniciado en puerto 15099");
+
+        await cpanelService.StartAsync(CancellationToken.None);
+        logger.LogInformation("[MAIN] CPanel iniciado en puerto 15100");
+
+        logger.LogInformation("[MAIN] Servidores corriendo. Presione Ctrl+C para salir...");
+        await host.RunAsync();
+    }
+
     private static void CheckConfiguration(IConfiguration configuration)
     {
         Console.WriteLine("=== CONFIGURATION DIAGNOSTICS ===");

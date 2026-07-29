@@ -12,5 +12,11 @@ namespace FastApi_NetCore.Features.RateLimit
         public bool IsRequestAllowed(string clientId, string endpoint) => true;
 
         public int GetRetryAfter(string clientId, string endpoint) => 0;
+
+        public bool IsBypassed => true;
+
+        public void EnableBypass(TimeSpan? duration = null) { }
+
+        public void DisableBypass() { }
     }
 }

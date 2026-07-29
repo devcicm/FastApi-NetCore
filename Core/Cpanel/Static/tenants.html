@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPanel - Tenants</title>
+    <link rel="stylesheet" href="/cpanel/css/cpanel.css">
+</head>
+<body>
+    <nav class="nav">
+        <div class="container nav-content">
+            <a href="/cpanel/dashboard.html" class="nav-brand">⚙️ CPanel</a>
+            <ul class="nav-links">
+                <li><a href="/cpanel/dashboard.html">Dashboard</a></li>
+                <li><a href="/cpanel/tenants.html" class="active">Tenants</a></li>
+                <li><a href="/cpanel/contracts.html">Contratos</a></li>
+                <li><a href="/cpanel/waf.html">WAF</a></li>
+                <li><a href="/cpanel/settings.html">Settings</a></li>
+                <li><a href="/cpanel/events.html">Events</a></li>
+            </ul>
+            <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <main class="main">
+        <div class="container">
+            <div class="page-header flex-between">
+                <div>
+                    <h1 class="page-title">Gestión de Tenants</h1>
+                    <p class="page-subtitle">Administrar tenants y sus usuarios</p>
+                </div>
+                <button class="btn btn-primary" onclick="showCreateModal()">
+                    + Crear Tenant
+                </button>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <input type="text" id="searchInput" class="form-input" 
+                           placeholder="Buscar tenants..." 
+                           style="max-width: 300px;" oninput="filterTenants()">
+                    <select id="statusFilter" class="form-select" style="max-width: 150px;" onchange="filterTenants()">
+                        <option value="">Todos</option>
+                        <option value="Active">Activos</option>
+                        <option value="Suspended">Suspendidos</option>
+                        <option value="Pending">Pendientes</option>
+                    </select>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Nombre</th>
+                                <th>Email</th>
+                                <th>Plan</th>
+                                <th>Estado</th>
+                                <th>Requests Totales</th>
+                                <th>API Keys</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tenantsTableBody">
+                            <tr>
+                                <td colspan="7" class="text-center">Cargando...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="flex-between mt-2" style="padding: 1rem;">
+                    <span id="totalCount" class="text-muted">0 tenants</span>
+                    <div class="flex gap-1">
+                        <button class="btn btn-sm btn-secondary" onclick="prevPage()" id="prevBtn">← Anterior</button>
+                        <button class="btn btn-sm btn-secondary" onclick="nextPage()" id="nextBtn">Siguiente →</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div id="modalContainer"></div>
+
+    <footer class="footer">
+        <div class="container">
+            <p>CPanel v1.0.0</p>
+        </div>
+    </footer>
+
+    <script>
+        let tenants = [];
+        let currentPage = 1;
+        let pageSize = 10;
+
+        function checkAuth() {
+            const token = localStorage.getItem('cpanel_token');
+            if (!token) {
+                window.location.href = '/cpanel/index.html';
+                return null;
+            }
+            return token;
+        }
+
+        function getHeaders() {
+            return {
+                'Authorization': `Bearer ${localStorage.getItem('cpanel_token')}`,
+                'Content-Type': 'application/json'
+            };
+        }
+
+        async function loadTenants() {
+            try {
+                const res = await fetch('/cpanel/api/tenants', { headers: getHeaders() });
+                if (res.ok) {
+                    const data = await res.json();
+                    tenants = data.tenants || [];
+                    renderTenants();
+                } else if (res.status === 401) {
+                    logout();
+                }
+            } catch (error) {
+                console.error('Error loading tenants:', error);
+            }
+        }
+
+        function renderTenants() {
+            const tbody = document.getElementById('tenantsTableBody');
+            const search = document.getElementById('searchInput').value.toLowerCase();
+            const statusFilter = document.getElementById('statusFilter').value;
+
+            let filtered = tenants.filter(t => {
+                const matchSearch = t.name.toLowerCase().includes(search) || 
+                                   t.email.toLowerCase().includes(search);
+                const matchStatus = !statusFilter || t.status === statusFilter;
+                return matchSearch && matchStatus;
+            });
+
+            document.getElementById('totalCount').textContent = `${filtered.length} tenants`;
+
+            const start = (currentPage - 1) * pageSize;
+            const page = filtered.slice(start, start + pageSize);
+
+            if (page.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">No hay tenants</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = page.map(tenant => `
+                <tr>
+                    <td><strong>${tenant.name}</strong></td>
+                    <td>${tenant.email}</td>
+                    <td><span class="status-badge">${tenant.planType}</span></td>
+                    <td><span class="status-badge status-${tenant.status === 'Active' ? 'healthy' : 'degraded'}">${tenant.status}</span></td>
+                    <td>${formatNumber(tenant.totalRequests || 0)}</td>
+                    <td>${tenant.activeApiKeys || 0}</td>
+                    <td>
+                        <button class="btn btn-sm btn-secondary" onclick="viewTenant('${tenant.id}')">Ver</button>
+                        <button class="btn btn-sm btn-primary" onclick="editTenant('${tenant.id}')">Editar</button>
+                        ${tenant.status === 'Active' 
+                            ? `<button class="btn btn-sm btn-warning" onclick="suspendTenant('${tenant.id}')">Suspender</button>`
+                            : `<button class="btn btn-sm btn-success" onclick="activateTenant('${tenant.id}')">Activar</button>`
+                        }
+                        <button class="btn btn-sm btn-danger" onclick="deleteTenant('${tenant.id}')">Eliminar</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function filterTenants() {
+            currentPage = 1;
+            renderTenants();
+        }
+
+        function prevPage() {
+            if (currentPage > 1) {
+                currentPage--;
+                renderTenants();
+            }
+        }
+
+        function nextPage() {
+            const totalPages = Math.ceil(tenants.length / pageSize);
+            if (currentPage < totalPages) {
+                currentPage++;
+                renderTenants();
+            }
+        }
+
+        function showCreateModal() {
+            const modal = `
+                <div class="modal-overlay" onclick="closeModal()">
+                    <div class="modal" onclick="event.stopPropagation()">
+                        <div class="modal-header">
+                            <h2>Crear Nuevo Tenant</h2>
+                            <button onclick="closeModal()">&times;</button>
+                        </div>
+                        <form id="createTenantForm" onsubmit="createTenant(event)">
+                            <div class="form-group">
+                                <label class="form-label">Nombre *</label>
+                                <input type="text" name="name" class="form-input" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Email *</label>
+                                <input type="email" name="email" class="form-input" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Plan *</label>
+                                <select name="planType" class="form-select" required>
+                                    <option value="Personal">Personal</option>
+                                    <option value="Enterprise">Enterprise</option>
+                                    <option value="Trial">Trial</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Rate Limit (req/min)</label>
+                                <input type="number" name="rateLimit" class="form-input" value="1000">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Max API Keys</label>
+                                <input type="number" name="maxApiKeys" class="form-input" value="10">
+                            </div>
+                            <div class="flex gap-2 mt-3">
+                                <button type="submit" class="btn btn-primary">Crear Tenant</button>
+                                <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancelar</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.getElementById('modalContainer').innerHTML = modal;
+        }
+
+        async function createTenant(event) {
+            event.preventDefault();
+            const form = event.target;
+            const formData = new FormData(form);
+
+            const data = {
+                name: formData.get('name'),
+                email: formData.get('email'),
+                planType: formData.get('planType'),
+                rateLimit: parseInt(formData.get('rateLimit')) || 1000,
+                maxApiKeys: parseInt(formData.get('maxApiKeys')) || 10
+            };
+
+            try {
+                const res = await fetch('/cpanel/api/tenants', {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify(data)
+                });
+
+                if (res.ok) {
+                    closeModal();
+                    loadTenants();
+                } else {
+                    const error = await res.json();
+                    alert('Error: ' + (error.message || 'Error al crear tenant'));
+                }
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('modalContainer').innerHTML = '';
+        }
+
+        async function viewTenant(id) {
+            window.location.href = `/cpanel/tenant-detail.html?id=${id}`;
+        }
+
+        async function editTenant(id) {
+            const tenant = tenants.find(t => t.id === id);
+            if (!tenant) return;
+
+            const modal = `
+                <div class="modal-overlay" onclick="closeModal()">
+                    <div class="modal" onclick="event.stopPropagation()">
+                        <div class="modal-header">
+                            <h2>Editar Tenant</h2>
+                            <button onclick="closeModal()">&times;</button>
+                        </div>
+                        <form id="editTenantForm" onsubmit="updateTenant(event, '${id}')">
+                            <div class="form-group">
+                                <label class="form-label">Nombre</label>
+                                <input type="text" name="name" class="form-input" value="${tenant.name}" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Email</label>
+                                <input type="email" name="email" class="form-input" value="${tenant.email}" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Rate Limit (req/min)</label>
+                                <input type="number" name="rateLimit" class="form-input" value="${tenant.rateLimit || 1000}">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Max API Keys</label>
+                                <input type="number" name="maxApiKeys" class="form-input" value="${tenant.maxApiKeys || 10}">
+                            </div>
+                            <div class="flex gap-2 mt-3">
+                                <button type="submit" class="btn btn-primary">Guardar Cambios</button>
+                                <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancelar</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.getElementById('modalContainer').innerHTML = modal;
+        }
+
+        async function updateTenant(event, id) {
+            event.preventDefault();
+            const form = event.target;
+            const formData = new FormData(form);
+
+            const data = {
+                name: formData.get('name'),
+                email: formData.get('email'),
+                rateLimit: parseInt(formData.get('rateLimit')) || 1000,
+                maxApiKeys: parseInt(formData.get('maxApiKeys')) || 10
+            };
+
+            try {
+                const res = await fetch(`/cpanel/api/tenants/${id}`, {
+                    method: 'PUT',
+                    headers: getHeaders(),
+                    body: JSON.stringify(data)
+                });
+
+                if (res.ok) {
+                    closeModal();
+                    loadTenants();
+                } else {
+                    alert('Error al actualizar tenant');
+                }
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        async function suspendTenant(id) {
+            if (!confirm('¿Está seguro de que desea suspender este tenant?')) return;
+
+            try {
+                const res = await fetch(`/cpanel/api/tenants/${id}/suspend`, {
+                    method: 'POST',
+                    headers: getHeaders()
+                });
+
+                if (res.ok) loadTenants();
+                else alert('Error al suspender tenant');
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        async function activateTenant(id) {
+            try {
+                const res = await fetch(`/cpanel/api/tenants/${id}/activate`, {
+                    method: 'POST',
+                    headers: getHeaders()
+                });
+
+                if (res.ok) loadTenants();
+                else alert('Error al activar tenant');
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        async function deleteTenant(id) {
+            if (!confirm('¿Está seguro de que desea eliminar este tenant? Esta acción no se puede deshacer.')) return;
+
+            try {
+                const res = await fetch(`/cpanel/api/tenants/${id}`, {
+                    method: 'DELETE',
+                    headers: getHeaders()
+                });
+
+                if (res.ok) loadTenants();
+                else alert('Error al eliminar tenant');
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        function logout() {
+            localStorage.removeItem('cpanel_token');
+            localStorage.removeItem('cpanel_user');
+            window.location.href = '/cpanel/index.html';
+        }
+
+        function formatNumber(num) {
+            if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+            if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
+            return num.toString();
+        }
+
+        document.addEventListener('DOMContentLoaded', loadTenants);
+    </script>
+
+    <style>
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        .modal {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: var(--border-radius);
+            padding: 2rem;
+            max-width: 500px;
+            width: 100%;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+        .modal-header button {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 1.5rem;
+            cursor: pointer;
+        }
+    </style>
+</body>
+</html>

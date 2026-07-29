@@ -18,6 +18,8 @@ namespace FastApi_NetCore.Features.Authentication.TokenGeneration
         private readonly CredentialConfig _credentialOptions;
         private readonly ILoggerService _logger;
         private readonly TokenValidationParameters _tokenValidationParameters;
+        private static readonly JwtSecurityTokenHandler JwtTokenHandler = new();
+        private static readonly RandomNumberGenerator Rng = RandomNumberGenerator.Create();
 
         public JwtTokenGenerator(
             IOptions<ServerConfig> serverConfig,
@@ -48,7 +50,6 @@ namespace FastApi_NetCore.Features.Authentication.TokenGeneration
         {
             try
             {
-                var tokenHandler = new JwtSecurityTokenHandler();
                 var key = Encoding.UTF8.GetBytes(_serverConfig.JwtSecretKey);
                 
                 var claims = new List<Claim>
@@ -86,8 +87,8 @@ namespace FastApi_NetCore.Features.Authentication.TokenGeneration
                     SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
                 };
 
-                var token = tokenHandler.CreateToken(tokenDescriptor);
-                var tokenString = tokenHandler.WriteToken(token);
+                var token = JwtTokenHandler.CreateToken(tokenDescriptor);
+                var tokenString = JwtTokenHandler.WriteToken(token);
 
                 _logger.LogInformation($"[AUTH] JWT token generated for user {userId} with roles: {string.Join(", ", roles)}");
                 
@@ -108,8 +109,7 @@ namespace FastApi_NetCore.Features.Authentication.TokenGeneration
             try
             {
                 var randomBytes = new byte[64];
-                using var rng = RandomNumberGenerator.Create();
-                rng.GetBytes(randomBytes);
+                Rng.GetBytes(randomBytes);
                 
                 var refreshToken = Convert.ToBase64String(randomBytes);
                 
@@ -134,10 +134,8 @@ namespace FastApi_NetCore.Features.Authentication.TokenGeneration
                 if (string.IsNullOrEmpty(token))
                     return null;
 
-                var tokenHandler = new JwtSecurityTokenHandler();
-
                 // Validar el token
-                var principal = tokenHandler.ValidateToken(token, _tokenValidationParameters, out SecurityToken validatedToken);
+                var principal = JwtTokenHandler.ValidateToken(token, _tokenValidationParameters, out SecurityToken validatedToken);
 
                 // Verificar que es un JWT token válido
                 if (validatedToken is not JwtSecurityToken jwtToken || 
@@ -172,8 +170,7 @@ namespace FastApi_NetCore.Features.Authentication.TokenGeneration
         {
             try
             {
-                var tokenHandler = new JwtSecurityTokenHandler();
-                return tokenHandler.ReadJwtToken(token);
+                return JwtTokenHandler.ReadJwtToken(token);
             }
             catch
             {

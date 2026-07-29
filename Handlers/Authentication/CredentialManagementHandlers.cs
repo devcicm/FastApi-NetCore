@@ -1,6 +1,8 @@
 using FastApi_NetCore.Core.Attributes;
+using FastApi_NetCore.Core.Configuration;
 using FastApi_NetCore.Core.Extensions;
 using FastApi_NetCore.Core.Interfaces;
+using Microsoft.Extensions.Options;
 using System.Net;
 using System.Text.Json;
 
@@ -11,6 +13,13 @@ namespace FastApi_NetCore.Handlers.Authentication
     /// </summary>
     public class CredentialManagementHandlers
     {
+        private readonly DemoConfig _demoConfig;
+
+        public CredentialManagementHandlers(IOptions<DemoConfig> demoConfig)
+        {
+            _demoConfig = demoConfig.Value;
+        }
+
         #region Authentication Endpoints
 
         /// <summary>
@@ -35,7 +44,7 @@ namespace FastApi_NetCore.Handlers.Authentication
                     return;
                 }
 
-                // Validar credenciales (aquí implementarías tu lógica de validación)
+                // Validar credenciales usando DemoConfig
                 var user = await ValidateUserCredentials(loginRequest.Username, loginRequest.Password, logger);
                 if (user == null)
                 {
@@ -344,43 +353,28 @@ namespace FastApi_NetCore.Handlers.Authentication
 
         private async Task<UserAuthInfo?> ValidateUserCredentials(string username, string password, ILoggerService logger)
         {
-            // Simulación de validación de credenciales
-            // En producción, esto validaría contra base de datos
             await Task.Delay(100); // Simular operación de base de datos
-            
-            if (username == "admin" && password == "admin123")
+
+            if (_demoConfig.Users.TryGetValue(username, out var userConfig))
             {
-                return new UserAuthInfo
+                if (userConfig.Password == password)
                 {
-                    UserId = "admin",
-                    Username = "admin",
-                    Email = "admin@fastapi.com",
-                    Roles = new[] { "Admin", "User" },
-                    AdditionalClaims = new Dictionary<string, string>
+                    return new UserAuthInfo
                     {
-                        ["preferred_username"] = "admin",
-                        ["email"] = "admin@fastapi.com"
-                    }
-                };
+                        UserId = username,
+                        Username = username,
+                        Email = $"{username}@fastapi.com",
+                        Roles = userConfig.Roles,
+                        AdditionalClaims = new Dictionary<string, string>
+                        {
+                            ["preferred_username"] = username,
+                            ["email"] = $"{username}@fastapi.com"
+                        }
+                    };
+                }
             }
-            
-            if (username == "user" && password == "user123")
-            {
-                return new UserAuthInfo
-                {
-                    UserId = "user",
-                    Username = "user",
-                    Email = "user@fastapi.com",
-                    Roles = new[] { "User" },
-                    AdditionalClaims = new Dictionary<string, string>
-                    {
-                        ["preferred_username"] = "user",
-                        ["email"] = "user@fastapi.com"
-                    }
-                };
-            }
-            
-            return null; // Credenciales inválidas
+
+            return null;
         }
 
         #endregion

@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPanel - Events</title>
+    <link rel="stylesheet" href="/cpanel/css/cpanel.css">
+</head>
+<body>
+    <nav class="nav">
+        <div class="container nav-content">
+            <a href="/cpanel/dashboard.html" class="nav-brand">⚙️ CPanel</a>
+            <ul class="nav-links">
+                <li><a href="/cpanel/dashboard.html">Dashboard</a></li>
+                <li><a href="/cpanel/tenants.html">Tenants</a></li>
+                <li><a href="/cpanel/contracts.html">Contratos</a></li>
+                <li><a href="/cpanel/waf.html">WAF</a></li>
+                <li><a href="/cpanel/settings.html">Settings</a></li>
+                <li><a href="/cpanel/events.html" class="active">Events</a></li>
+            </ul>
+            <div class="flex gap-2">
+                <span id="connectionStatus" class="status-badge">Conectando...</span>
+                <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="main">
+        <div class="container">
+            <div class="page-header flex-between">
+                <div>
+                    <h1 class="page-title">Eventos en Tiempo Real</h1>
+                    <p class="page-subtitle">Stream de eventos del sistema</p>
+                </div>
+                <div class="flex gap-2">
+                    <select id="eventFilter" class="form-select" onchange="filterEvents()">
+                        <option value="">Todos los eventos</option>
+                        <option value="tenant">Tenants</option>
+                        <option value="contract">Contratos</option>
+                        <option value="security">Seguridad</option>
+                        <option value="system">Sistema</option>
+                        <option value="waf">WAF</option>
+                    </select>
+                    <button class="btn btn-secondary" onclick="clearEvents()">Limpiar</button>
+                </div>
+            </div>
+
+            <div class="grid grid-2">
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">📡 Event Stream</h2>
+                        <span id="eventCount" class="text-muted">0 eventos</span>
+                    </div>
+                    <div id="eventsContainer" class="event-list" style="max-height: 600px; overflow-y: auto;">
+                        <div class="text-center text-muted p-3">Esperando eventos...</div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">📊 Estadísticas</h2>
+                    </div>
+                    <div class="grid grid-2">
+                        <div class="metric-card">
+                            <div class="metric-value" id="totalEvents">0</div>
+                            <div class="metric-label">Eventos Totales</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value" id="eventsPerMin">0</div>
+                            <div class="metric-label">Eventos/min</div>
+                        </div>
+                    </div>
+                    
+                    <h3 class="mt-3 mb-2">Eventos por Tipo</h3>
+                    <div id="eventsByType" class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Tipo</th>
+                                    <th>Count</th>
+                                    </tr>
+                            </thead>
+                            <tbody id="typeTableBody">
+                                <tr><td colspan="2" class="text-center text-muted">Sin datos</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mt-3">
+                <div class="card-header">
+                    <h2 class="card-title">🕵️ Detalle de Evento</h2>
+                </div>
+                <div id="eventDetail" class="text-muted">
+                    Seleccione un evento para ver sus detalles
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <footer class="footer">
+        <div class="container">
+            <p>CPanel v1.0.0</p>
+        </div>
+    </footer>
+
+    <script>
+        let eventSource;
+        let events = [];
+        let eventCountByType = {};
+        let statsInterval;
+        let startTime = Date.now();
+
+        function checkAuth() {
+            const token = localStorage.getItem('cpanel_token');
+            if (!token) {
+                window.location.href = '/cpanel/index.html';
+                return null;
+            }
+            return token;
+        }
+
+        function connectSSE() {
+            const token = localStorage.getItem('cpanel_token');
+
+            updateConnectionStatus('Conectando...', 'warning');
+
+            eventSource = new EventSource(`/cpanel/api/events/stream?token=${encodeURIComponent(token)}`);
+
+            eventSource.onopen = () => {
+                updateConnectionStatus('Conectado', 'healthy');
+            };
+
+            eventSource.addEventListener('tenant_created', (e) => addEvent('tenant', 'Tenant Creado', e));
+            eventSource.addEventListener('tenant_updated', (e) => addEvent('tenant', 'Tenant Actualizado', e));
+            eventSource.addEventListener('tenant_deleted', (e) => addEvent('tenant', 'Tenant Eliminado', e));
+            
+            eventSource.addEventListener('contract_created', (e) => addEvent('contract', 'Contrato Creado', e));
+            eventSource.addEventListener('contract_expired', (e) => addEvent('contract', 'Contrato Expirado', e));
+            eventSource.addEventListener('contract_updated', (e) => addEvent('contract', 'Contrato Actualizado', e));
+            
+            eventSource.addEventListener('waf_violation', (e) => addEvent('waf', 'WAF Violación', e));
+            eventSource.addEventListener('waf_blocked', (e) => addEvent('waf', 'WAF Bloqueado', e));
+            
+            eventSource.addEventListener('security_alert', (e) => addEvent('security', 'Alerta de Seguridad', e));
+            eventSource.addEventListener('auth_failure', (e) => addEvent('security', 'Fallo de Autenticación', e));
+            
+            eventSource.addEventListener('system_health', (e) => addEvent('system', 'Health Check', e));
+            eventSource.addEventListener('config_changed', (e) => addEvent('system', 'Configuración Cambiada', e));
+            eventSource.addEventListener('server_restart', (e) => addEvent('system', 'Servidor Reiniciado', e));
+            
+            eventSource.addEventListener('api_key_created', (e) => addEvent('security', 'API Key Creada', e));
+            eventSource.addEventListener('api_key_revoked', (e) => addEvent('security', 'API Key Revocada', e));
+            
+            eventSource.addEventListener('user_login', (e) => addEvent('security', 'User Login', e));
+            eventSource.addEventListener('user_logout', (e) => addEvent('security', 'User Logout', e));
+            
+            eventSource.onerror = () => {
+                updateConnectionStatus('Desconectado - Reconectando...', 'danger');
+                setTimeout(connectSSE, 5000);
+            };
+        }
+
+        function updateConnectionStatus(status, type) {
+            const el = document.getElementById('connectionStatus');
+            el.textContent = status;
+            el.className = `status-badge status-${type}`;
+        }
+
+        function addEvent(category, type, e) {
+            const data = JSON.parse(e.data);
+
+            const event = {
+                id: data.eventId || generateId(),
+                category,
+                type,
+                timestamp: data.timestamp || new Date().toISOString(),
+                message: data.body || data.message || data.title || type,
+                data
+            };
+
+            events.unshift(event);
+
+            if (events.length > 500) {
+                events.pop();
+            }
+
+            eventCountByType[category] = (eventCountByType[category] || 0) + 1;
+
+            renderEvents();
+            renderStatsOnce();
+        }
+
+        function renderStatsOnce() {
+            const total = events.length;
+            document.getElementById('totalEvents').textContent = total;
+
+            const tbody = document.getElementById('typeTableBody');
+            const entries = Object.entries(eventCountByType)
+                .sort((a, b) => b[1] - a[1]);
+
+            tbody.innerHTML = entries.map(([category, count]) => `
+                <tr>
+                    <td style="color: ${getCategoryColor(category)}">${category}</td>
+                    <td>${count}</td>
+                </tr>
+            `).join('') || '<tr><td colspan="2" class="text-center text-muted">Sin datos</td></tr>';
+        }
+
+        function generateId() {
+            return Math.random().toString(36).substring(2, 15);
+        }
+
+        function renderEvents() {
+            const container = document.getElementById('eventsContainer');
+            const filter = document.getElementById('eventFilter').value;
+            
+            const filtered = filter 
+                ? events.filter(e => e.category === filter)
+                : events;
+
+            if (filtered.length === 0) {
+                container.innerHTML = '<div class="text-center text-muted p-3">No hay eventos</div>';
+                return;
+            }
+
+            container.innerHTML = filtered.slice(0, 100).map(event => `
+                <div class="event-item ${event.category}" onclick="showEventDetail('${event.id}')" style="cursor: pointer;">
+                    <span class="event-time">${formatTime(event.timestamp)}</span>
+                    <span class="event-type" style="color: ${getCategoryColor(event.category)}">${event.type}</span>
+                    <span class="event-message">${event.message}</span>
+                </div>
+            `).join('');
+
+            document.getElementById('eventCount').textContent = `${filtered.length} eventos`;
+        }
+
+        function renderStats() {
+            const total = events.length;
+            document.getElementById('totalEvents').textContent = total;
+            
+            const minutes = (Date.now() - startTime) / 60000;
+            document.getElementById('eventsPerMin').textContent = minutes > 0 ? (total / minutes).toFixed(1) : '0';
+            
+            const tbody = document.getElementById('typeTableBody');
+            const entries = Object.entries(eventCountByType)
+                .sort((a, b) => b[1] - a[1]);
+            
+            tbody.innerHTML = entries.map(([category, count]) => `
+                <tr>
+                    <td style="color: ${getCategoryColor(category)}">${category}</td>
+                    <td>${count}</td>
+                </tr>
+            `).join('') || '<tr><td colspan="2" class="text-center text-muted">Sin datos</td></tr>';
+        }
+
+        function getCategoryColor(category) {
+            const colors = {
+                tenant: '#22c55e',
+                contract: '#06b6d4',
+                security: '#ef4444',
+                system: '#2563eb',
+                waf: '#eab308'
+            };
+            return colors[category] || '#94a3b8';
+        }
+
+        function formatTime(timestamp) {
+            const date = new Date(timestamp);
+            return date.toLocaleTimeString();
+        }
+
+        function showEventDetail(id) {
+            const event = events.find(e => e.id === id);
+            if (!event) return;
+
+            const detail = document.getElementById('eventDetail');
+            detail.innerHTML = `
+                <div class="grid grid-2">
+                    <div>
+                        <p><strong>ID:</strong> ${event.id}</p>
+                        <p><strong>Tipo:</strong> ${event.type}</p>
+                        <p><strong>Categoría:</strong> ${event.category}</p>
+                        <p><strong>Timestamp:</strong> ${new Date(event.timestamp).toLocaleString()}</p>
+                    </div>
+                    <div>
+                        <p><strong>Mensaje:</strong> ${event.message}</p>
+                    </div>
+                </div>
+                <div class="mt-2">
+                    <strong>Payload:</strong>
+                    <pre style="background: var(--bg-tertiary); padding: 1rem; border-radius: 4px; overflow-x: auto;">${JSON.stringify(event.data, null, 2)}</pre>
+                </div>
+            `;
+        }
+
+        function filterEvents() {
+            renderEvents();
+        }
+
+        function clearEvents() {
+            if (!confirm('¿Está seguro de que desea limpiar todos los eventos?')) return;
+            events = [];
+            eventCountByType = {};
+            startTime = Date.now();
+            renderEvents();
+            renderStats();
+            document.getElementById('eventDetail').innerHTML = 'Seleccione un evento para ver sus detalles';
+        }
+
+        function logout() {
+            if (eventSource) {
+                eventSource.close();
+            }
+            localStorage.removeItem('cpanel_token');
+            localStorage.removeItem('cpanel_user');
+            window.location.href = '/cpanel/index.html';
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            if (checkAuth()) {
+                connectSSE();
+                statsInterval = setInterval(renderStatsOnce, 5000);
+            }
+        });
+
+        window.addEventListener('beforeunload', () => {
+            if (eventSource) {
+                eventSource.close();
+            }
+            if (statsInterval) {
+                clearInterval(statsInterval);
+            }
+        });
+    </script>
+
+    <style>
+        .event-item.security {
+            border-left: 3px solid var(--danger);
+        }
+        .event-item.tenant {
+            border-left: 3px solid var(--success);
+        }
+        .event-item.contract {
+            border-left: 3px solid var(--info);
+        }
+        .event-item.waf {
+            border-left: 3px solid var(--warning);
+        }
+        .event-item.system {
+            border-left: 3px solid var(--primary);
+        }
+    </style>
+</body>
+</html>

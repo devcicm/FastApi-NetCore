@@ -21,5 +21,5 @@ namespace FastApi_NetCore.Core.Attributes
         }
     }
 
-    public enum HttpMethodType { GET, POST, PUT, DELETE, OPTIONS }
+    public enum HttpMethodType { GET, POST, PUT, DELETE, OPTIONS, WEBSOCKET, SSE }
 }

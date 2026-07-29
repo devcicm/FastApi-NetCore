@@ -11,19 +11,29 @@ namespace FastApi_NetCore.Core.Interfaces
     public enum HttpServerType
     {
         /// <summary>
-        /// HttpListener nativo de .NET (opción educativa por defecto)
+        /// HttpListener nativo de .NET (portable, fallback por defecto)
         /// </summary>
-        HttpListener,
+        HttpListener = 0,
 
         /// <summary>
-        /// Kestrel de ASP.NET Core (opción de producción)
+        /// Kestrel de ASP.NET Core (portable, alto rendimiento)
         /// </summary>
-        Kestrel,
+        Kestrel = 1,
+
+        /// <summary>
+        /// HTTP.SYS kernel-mode driver (solo Windows, máximo rendimiento)
+        /// </summary>
+        HttpSys = 2,
+
+        /// <summary>
+        /// I/O Completion Ports (portable, alto rendimiento)
+        /// </summary>
+        Iocp = 3,
 
         /// <summary>
         /// Servidor personalizado para testing
         /// </summary>
-        Custom
+        Custom = 99
     }
 
     /// <summary>

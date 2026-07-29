@@ -52,11 +52,20 @@
     <Compile Include="RoslynAnalyzers\Suppressions\GlobalSuppressions.cs" Link="GlobalSuppressions.cs" />
   </ItemGroup>
 
-  <!-- Configuración automática de appsettings.json como archivo maestro único -->
-	<Target Name="EnsureMasterConfig" BeforeTargets="Build">
-		<Message Text="Ensuring master configuration is set up in output directory" Importance="high" />
-	</Target>
+  <!-- Copia automática de appsettings.json al directorio de salida -->
+  <ItemGroup>
+    <None Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
-  <!-- Incluir el archivo de configuración maestro único -->
+  <!-- Copia de archivos estáticos de CPanel al directorio de salida -->
+  <ItemGroup>
+    <Content Include="Core\Cpanel\Static\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="Core\Cpanel\Static" />
+  </ItemGroup>
+
+  <!-- Excluir Tests de la compilación del proyecto principal -->
+  <ItemGroup>
+    <Compile Remove="Tests\**\*.cs" />
+    <None Include="Tests\**\*" />
+  </ItemGroup>
 
 </Project>

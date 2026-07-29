@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPanel - Settings</title>
+    <link rel="stylesheet" href="/cpanel/css/cpanel.css">
+</head>
+<body>
+    <nav class="nav">
+        <div class="container nav-content">
+            <a href="/cpanel/dashboard.html" class="nav-brand">⚙️ CPanel</a>
+            <ul class="nav-links">
+                <li><a href="/cpanel/dashboard.html">Dashboard</a></li>
+                <li><a href="/cpanel/tenants.html">Tenants</a></li>
+                <li><a href="/cpanel/contracts.html">Contratos</a></li>
+                <li><a href="/cpanel/waf.html">WAF</a></li>
+                <li><a href="/cpanel/settings.html" class="active">Settings</a></li>
+                <li><a href="/cpanel/events.html">Events</a></li>
+            </ul>
+            <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <main class="main">
+        <div class="container">
+            <div class="page-header">
+                <h1 class="page-title">Configuración del Sistema</h1>
+                <p class="page-subtitle">Gestionar settings y features flags</p>
+            </div>
+
+            <div class="tabs">
+                <a href="#" class="tab active" onclick="showTab('settings')">Settings</a>
+                <a href="#" class="tab" onclick="showTab('features')">Features</a>
+                <a href="#" class="tab" onclick="showTab('history')">Historial</a>
+            </div>
+
+            <div id="settingsTab">
+                <div id="settingsList">
+                    <div class="text-center">Cargando...</div>
+                </div>
+            </div>
+
+            <div id="featuresTab" class="d-none">
+                <div id="featuresList" class="grid grid-3">
+                    <div class="text-center">Cargando...</div>
+                </div>
+            </div>
+
+            <div id="historyTab" class="d-none">
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">Historial de Cambios</h2>
+                        <button class="btn btn-sm btn-secondary" onclick="exportHistory()">Exportar</button>
+                    </div>
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Sección</th>
+                                    <th>Setting</th>
+                                    <th>Valor Anterior</th>
+                                    <th>Nuevo Valor</th>
+                                    <th>Usuario</th>
+                                    <th>Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody id="historyTableBody">
+                                <tr>
+                                    <td colspan="7" class="text-center">Cargando...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div id="modalContainer"></div>
+
+    <footer class="footer">
+        <div class="container">
+            <p>CPanel v1.0.0</p>
+        </div>
+    </footer>
+
+    <script>
+        let settings = {};
+        let features = [];
+        let history = [];
+
+        function checkAuth() {
+            const token = localStorage.getItem('cpanel_token');
+            if (!token) {
+                window.location.href = '/cpanel/index.html';
+                return null;
+            }
+            return token;
+        }
+
+        function getHeaders() {
+            return {
+                'Authorization': `Bearer ${localStorage.getItem('cpanel_token')}`,
+                'Content-Type': 'application/json'
+            };
+        }
+
+        function showTab(tab) {
+            event.preventDefault();
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            document.getElementById('settingsTab').classList.add('d-none');
+            document.getElementById('featuresTab').classList.add('d-none');
+            document.getElementById('historyTab').classList.add('d-none');
+            
+            if (tab === 'settings') document.getElementById('settingsTab').classList.remove('d-none');
+            else if (tab === 'features') document.getElementById('featuresTab').classList.remove('d-none');
+            else if (tab === 'history') document.getElementById('historyTab').classList.remove('d-none');
+        }
+
+        async function loadSettings() {
+            try {
+                const res = await fetch('/cpanel/api/settings', { headers: getHeaders() });
+                if (res.ok) {
+                    settings = await res.json();
+                    renderSettings();
+                }
+            } catch (error) {
+                console.error('Error loading settings:', error);
+            }
+        }
+
+        function renderSettings() {
+            const container = document.getElementById('settingsList');
+            const sections = Object.keys(settings);
+
+            container.innerHTML = sections.map(section => `
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">${section}</h2>
+                        <button class="btn btn-sm btn-primary" onclick="editSection('${section}')">Editar</button>
+                    </div>
+                    <div class="grid grid-2">
+                        ${Object.entries(settings[section] || {}).slice(0, 6).map(([key, value]) => `
+                            <div class="form-group">
+                                <label class="form-label">${key}</label>
+                                <input type="text" class="form-input" value="${formatValue(value)}" readonly>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function formatValue(value) {
+            if (typeof value === 'boolean') return value ? '✓' : '✗';
+            if (typeof value === 'object') return JSON.stringify(value);
+            return String(value);
+        }
+
+        async function editSection(section) {
+            const sectionData = settings[section] || {};
+
+            const fields = Object.entries(sectionData).map(([key, value]) => {
+                const type = typeof value === 'boolean' ? 'checkbox' : 'text';
+                const checked = type === 'checkbox' && value ? 'checked' : '';
+                return `
+                    <div class="form-group">
+                        <label class="form-label">${key}</label>
+                        ${type === 'checkbox' 
+                            ? `<input type="checkbox" name="${key}" ${checked}>`
+                            : `<input type="text" name="${key}" class="form-input" value="${formatValue(value)}">`
+                        }
+                    </div>
+                `;
+            }).join('');
+
+            const modal = `
+                <div class="modal-overlay" onclick="closeModal()">
+                    <div class="modal" onclick="event.stopPropagation()">
+                        <div class="modal-header">
+                            <h2>Editar ${section}</h2>
+                            <button onclick="closeModal()">&times;</button>
+                        </div>
+                        <form id="editSettingsForm" onsubmit="saveSettings(event, '${section}')">
+                            ${fields}
+                            <div class="flex gap-2 mt-3">
+                                <button type="submit" class="btn btn-primary">Guardar</button>
+                                <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancelar</button>
+                                <button type="button" class="btn btn-warning" onclick="resetSection('${section}')">Resetear a Default</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.getElementById('modalContainer').innerHTML = modal;
+        }
+
+        async function saveSettings(event, section) {
+            event.preventDefault();
+            const form = event.target;
+            const formData = new FormData(form);
+
+            const data = {};
+            for (const [key, value] of formData.entries()) {
+                const input = form.querySelector(`[name="${key}"]`);
+                if (input?.type === 'checkbox') {
+                    data[key] = input.checked;
+                } else if (!isNaN(value) && value !== '') {
+                    data[key] = parseFloat(value);
+                } else if (value === 'true') {
+                    data[key] = true;
+                } else if (value === 'false') {
+                    data[key] = false;
+                } else {
+                    data[key] = value;
+                }
+            }
+
+            try {
+                const res = await fetch(`/cpanel/api/settings/${section}`, {
+                    method: 'PUT',
+                    headers: getHeaders(),
+                    body: JSON.stringify(data)
+                });
+
+                if (res.ok) {
+                    const result = await res.json();
+                    closeModal();
+                    
+                    if (result.requiresRestart) {
+                        alert('Cambios guardados. Se requiere reiniciar el servidor para aplicar los cambios.');
+                    } else {
+                        loadSettings();
+                    }
+                } else {
+                    const error = await res.json();
+                    alert('Error: ' + (error.message || 'Error al guardar'));
+                }
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        async function resetSection(section) {
+            if (!confirm(`¿Está seguro de que desea resetear ${section} a los valores por defecto?`)) return;
+
+            try {
+                const res = await fetch(`/cpanel/api/settings/${section}/reset`, {
+                    method: 'POST',
+                    headers: getHeaders()
+                });
+
+                if (res.ok) {
+                    closeModal();
+                    loadSettings();
+                }
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        async function loadFeatures() {
+            try {
+                const res = await fetch('/cpanel/api/features', { headers: getHeaders() });
+                if (res.ok) {
+                    const data = await res.json();
+                    features = data.features || [];
+                    renderFeatures();
+                }
+            } catch (error) {
+                console.error('Error loading features:', error);
+            }
+        }
+
+        function renderFeatures() {
+            const container = document.getElementById('featuresList');
+
+            if (!features || features.length === 0) {
+                container.innerHTML = '<div class="text-center text-muted">No hay features configurables</div>';
+                return;
+            }
+
+            container.innerHTML = features.map(feature => `
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title">${feature.name}</h3>
+                        <label class="toggle-switch">
+                            <input type="checkbox" ${feature.isEnabled ? 'checked' : ''}
+                                   onchange="toggleFeature('${feature.name}')">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                    <p class="text-muted">${feature.description}</p>
+                    <div class="mt-2">
+                        <span class="status-badge">${feature.category}</span>
+                        ${feature.requiresRestart 
+                            ? '<span class="status-badge status-warning">Requiere Restart</span>' 
+                            : ''}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function toggleFeature(id) {
+            try {
+                const res = await fetch(`/cpanel/api/features/${id}/toggle`, {
+                    method: 'PUT',
+                    headers: getHeaders()
+                });
+
+                if (!res.ok) {
+                    loadFeatures();
+                    alert('Error al cambiar estado de feature');
+                } else {
+                    loadFeatures();
+                }
+            } catch (error) {
+                loadFeatures();
+                alert('Error de conexión');
+            }
+        }
+
+        async function loadHistory() {
+            try {
+                const res = await fetch('/cpanel/api/settings/history', { headers: getHeaders() });
+                if (res.ok) {
+                    const data = await res.json();
+                    history = data.records || [];
+                    renderHistory();
+                }
+            } catch (error) {
+                console.error('Error loading history:', error);
+            }
+        }
+
+        function renderHistory() {
+            const tbody = document.getElementById('historyTableBody');
+
+            if (!history || history.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">No hay historial</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = history.map(record => `
+                <tr>
+                    <td>${new Date(record.changedAt).toLocaleString()}</td>
+                    <td>${record.key}</td>
+                    <td>${record.reason || '-'}</td>
+                    <td class="text-muted">${maskSensitive(record.key, record.oldValue)}</td>
+                    <td>${maskSensitive(record.key, record.newValue)}</td>
+                    <td>${record.changedBy || 'System'}</td>
+                    <td>
+                        ${!record.isRolledBack 
+                            ? `<button class="btn btn-sm btn-warning" onclick="rollback('${record.recordId}')">Rollback</button>`
+                            : '<span class="text-muted">Revertido</span>'
+                        }
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function maskSensitive(key, value) {
+            const sensitiveKeys = ['secret', 'key', 'password', 'token'];
+            if (sensitiveKeys.some(k => key.toLowerCase().includes(k))) {
+                return '********';
+            }
+            return formatValue(value);
+        }
+
+        async function rollback(recordId) {
+            if (!confirm('¿Está seguro de que desea hacer rollback de este cambio?')) return;
+
+            try {
+                const res = await fetch(`/cpanel/api/settings/history/${recordId}/rollback`, {
+                    method: 'POST',
+                    headers: getHeaders()
+                });
+
+                if (res.ok) {
+                    loadHistory();
+                    loadSettings();
+                } else {
+                    alert('Error al hacer rollback');
+                }
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        function exportHistory() {
+            const blob = new Blob([JSON.stringify(history, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `settings-history-${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+        }
+
+        function closeModal() {
+            document.getElementById('modalContainer').innerHTML = '';
+        }
+
+        function logout() {
+            localStorage.removeItem('cpanel_token');
+            localStorage.removeItem('cpanel_user');
+            window.location.href = '/cpanel/index.html';
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            checkAuth();
+            loadSettings();
+            loadFeatures();
+            loadHistory();
+        });
+    </script>
+
+    <style>
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        .modal {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: var(--border-radius);
+            padding: 2rem;
+            max-width: 600px;
+            width: 100%;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+        .modal-header button {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 1.5rem;
+            cursor: pointer;
+        }
+        .status-warning {
+            background: rgba(234, 179, 8, 0.2);
+            color: var(--warning);
+        }
+    </style>
+</body>
+</html>

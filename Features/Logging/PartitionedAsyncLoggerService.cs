@@ -13,7 +13,7 @@ namespace FastApi_NetCore.Features.Logging
     /// <summary>
     /// High-performance partitioned async logger using multiple channels for load distribution
     /// </summary>
-    public class PartitionedAsyncLoggerService : ILoggerService, IDisposable
+    public class PartitionedAsyncLoggerService : ILoggerService, IDisposable, IAsyncDisposable
     {
         private readonly ServerConfig _serverConfig;
         private readonly LogChannel[] _logChannels;
@@ -291,20 +291,18 @@ namespace FastApi_NetCore.Features.Logging
             return stats;
         }
 
-        public async void Dispose()
+        public async ValueTask DisposeAsync()
         {
             if (_disposed) return;
             _disposed = true;
 
             try
             {
-                // Signal completion for all channels
                 foreach (var channel in _logChannels)
                 {
                     channel.Channel.Writer.Complete();
                 }
-                
-                // Wait for all background processors to complete
+
                 await Task.WhenAll(_backgroundLoggers).WaitAsync(TimeSpan.FromSeconds(5));
             }
             catch (TimeoutException)
@@ -314,12 +312,16 @@ namespace FastApi_NetCore.Features.Logging
             finally
             {
                 _cancellationTokenSource.Dispose();
-                
-                foreach (var task in _backgroundLoggers)
+                foreach (var logger in _backgroundLoggers)
                 {
-                    task?.Dispose();
+                    logger?.Dispose();
                 }
             }
+        }
+
+        public void Dispose()
+        {
+            DisposeAsync().GetAwaiter().GetResult();
         }
 
         private class LogChannel

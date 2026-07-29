@@ -1,18 +1,38 @@
 using FastApi_NetCore.Core.Interfaces;
+using FastApi_NetCore.Core.Performance;
 using FastApi_NetCore.Core.Servers;
 using System;
 using System.Collections.Concurrent;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace FastApi_NetCore.Core.Services
 {
+    public class FallbackEventArgs : EventArgs
+    {
+        public HttpServerType RequestedEngine { get; set; }
+        public HttpServerType ActualEngine { get; set; }
+        public string Reason { get; set; } = string.Empty;
+        public bool IsFatal { get; set; }
+        public DateTime Timestamp { get; set; } = DateTime.UtcNow;
+    }
+
     /// <summary>
-    /// Factory para crear instancias de servidores HTTP
+    /// Factory para crear instancias de servidores HTTP con fallback automático
     /// </summary>
     public class HttpServerFactory : IHttpServerFactory
     {
         private readonly ConcurrentDictionary<HttpServerType, Func<ILoggerService, IHttpServerProvider>> _customProviders;
         private readonly ILoggerService _logger;
+        private HttpServerType _activeEngine;
+        private bool _isInFallbackMode;
+        private readonly List<string> _fallbackHistory = new();
+
+        public event EventHandler<FallbackEventArgs>? OnFallbackTriggered;
+
+        public HttpServerType ActiveEngine => _activeEngine;
+        public bool IsInFallbackMode => _isInFallbackMode;
+        public IReadOnlyList<string> FallbackHistory => _fallbackHistory.AsReadOnly();
 
         public HttpServerFactory(ILoggerService logger)
         {
@@ -29,14 +49,19 @@ namespace FastApi_NetCore.Core.Services
 
             try
             {
+                _activeEngine = serverType;
+                _isInFallbackMode = false;
+
                 return serverType switch
                 {
                     HttpServerType.HttpListener => new HttpListenerServerProvider(logger),
-                    
-                    HttpServerType.Kestrel => CreateKestrelServer(logger),
-                    
+
+                    HttpServerType.HttpSys => CreateHttpSysServerWithFallback(logger, serverType),
+
+                    HttpServerType.Iocp => new IocpServerProvider(logger),
+
                     HttpServerType.Custom => CreateCustomServer(serverType, logger),
-                    
+
                     _ => throw new NotSupportedException($"Tipo de servidor no soportado: {serverType}")
                 };
             }
@@ -47,27 +72,80 @@ namespace FastApi_NetCore.Core.Services
             }
         }
 
+        private IHttpServerProvider CreateHttpSysServerWithFallback(ILoggerService logger, HttpServerType requestedType)
+        {
+            if (!IsWindowsEnvironment())
+            {
+                return FallbackTo(HttpServerType.HttpListener, requestedType, "HTTP.SYS no disponible en esta plataforma (no es Windows)", logger);
+            }
+
+            try
+            {
+                return new HttpSysServerProvider(logger);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError($"[SERVER-FACTORY] HTTP.SYS falló: {ex.Message}");
+                return FallbackTo(HttpServerType.HttpListener, requestedType, $"HTTP.SYS error: {ex.Message}", logger);
+            }
+        }
+
+        private IHttpServerProvider FallbackTo(HttpServerType fallbackType, HttpServerType requestedType, string reason, ILoggerService logger)
+        {
+            _isInFallbackMode = true;
+            _activeEngine = fallbackType;
+
+            var eventArgs = new FallbackEventArgs
+            {
+                RequestedEngine = requestedType,
+                ActualEngine = fallbackType,
+                Reason = reason,
+                IsFatal = false,
+                Timestamp = DateTime.UtcNow
+            };
+
+            _fallbackHistory.Add($"[{DateTime.UtcNow:HH:mm:ss}] {requestedType} → {fallbackType}: {reason}");
+
+            _logger.LogWarning($"[SERVER-FACTORY] FALLBACK: {requestedType} → {fallbackType}. Razón: {reason}");
+            OnFallbackTriggered?.Invoke(this, eventArgs);
+
+            return fallbackType switch
+            {
+                HttpServerType.HttpListener => new HttpListenerServerProvider(logger),
+                HttpServerType.Iocp => new IocpServerProvider(logger),
+                _ => throw new NotSupportedException($"Fallback a {fallbackType} no soportado")
+            };
+        }
+
         /// <summary>
         /// Obtiene todos los tipos de servidor disponibles
         /// </summary>
         public HttpServerType[] GetAvailableServerTypes()
         {
-            var availableTypes = new[]
+            var availableTypes = new List<HttpServerType>
             {
-                HttpServerType.HttpListener, // Siempre disponible
+                HttpServerType.HttpListener // Siempre disponible
             };
 
-            // Agregar Kestrel si está disponible
-            if (IsKestrelAvailable())
+            // IOCP siempre disponible
+            availableTypes.Add(HttpServerType.Iocp);
+
+            // HTTP.SYS solo en Windows
+            if (IsWindowsEnvironment())
             {
-                availableTypes = availableTypes.Append(HttpServerType.Kestrel).ToArray();
+                availableTypes.Add(HttpServerType.HttpSys);
             }
 
             // Agregar tipos personalizados
-            var customTypes = _customProviders.Keys.ToArray();
-            availableTypes = availableTypes.Concat(customTypes).ToArray();
+            foreach (var customType in _customProviders.Keys)
+            {
+                if (!availableTypes.Contains(customType))
+                {
+                    availableTypes.Add(customType);
+                }
+            }
 
-            return availableTypes;
+            return availableTypes.ToArray();
         }
 
         /// <summary>
@@ -81,7 +159,7 @@ namespace FastApi_NetCore.Core.Services
                 {
                     SupportsHttp2 = false,
                     SupportsHttp3 = false,
-                    SupportsWebSockets = false,
+                    SupportsWebSockets = true,
                     SupportsSSL = true,
                     SupportsCompression = false,
                     MaxConcurrentConnections = 1000,
@@ -89,16 +167,28 @@ namespace FastApi_NetCore.Core.Services
                     SupportedProtocols = new[] { "HTTP/1.0", "HTTP/1.1" }
                 },
                 
-                HttpServerType.Kestrel => new ServerCapabilities
+                HttpServerType.Iocp => new ServerCapabilities
                 {
                     SupportsHttp2 = true,
-                    SupportsHttp3 = true, // En versiones recientes
+                    SupportsHttp3 = false,
+                    SupportsWebSockets = true,
+                    SupportsSSL = true,
+                    SupportsCompression = true,
+                    MaxConcurrentConnections = 10000,
+                    RequiresExternalCertificate = true,
+                    SupportedProtocols = new[] { "HTTP/1.0", "HTTP/1.1", "HTTP/2" }
+                },
+                
+                HttpServerType.HttpSys => new ServerCapabilities
+                {
+                    SupportsHttp2 = true,
+                    SupportsHttp3 = false,
                     SupportsWebSockets = true,
                     SupportsSSL = true,
                     SupportsCompression = true,
                     MaxConcurrentConnections = 100000,
-                    RequiresExternalCertificate = false, // Puede auto-generar
-                    SupportedProtocols = new[] { "HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/3" }
+                    RequiresExternalCertificate = true,
+                    SupportedProtocols = new[] { "HTTP/1.0", "HTTP/1.1", "HTTP/2" }
                 },
                 
                 HttpServerType.Custom => GetCustomServerCapabilities(serverType),
@@ -117,18 +207,41 @@ namespace FastApi_NetCore.Core.Services
         }
 
         /// <summary>
-        /// Crea un servidor Kestrel (requiere paquete Microsoft.AspNetCore.Server.Kestrel)
+        /// Crea un servidor HTTP.SYS (solo Windows)
         /// </summary>
-        private IHttpServerProvider CreateKestrelServer(ILoggerService logger)
+        private IHttpServerProvider CreateHttpSysServer(ILoggerService logger)
         {
-            if (!IsKestrelAvailable())
+            if (!IsWindowsEnvironment())
             {
-                throw new NotSupportedException("Kestrel no está disponible. Instale el paquete Microsoft.AspNetCore.Server.Kestrel");
+                _logger.LogWarning("[SERVER-FACTORY] HTTP.SYS no disponible en esta plataforma, usando IOCP como fallback");
+                return new IocpServerProvider(logger);
             }
 
-            // En una implementación real, aquí crearíamos el KestrelServerProvider
-            // Para este ejemplo, retornamos un placeholder
-            throw new NotImplementedException("KestrelServerProvider no está implementado aún. Use HttpListener por ahora.");
+            try
+            {
+                return new HttpSysServerProvider(logger);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError($"[SERVER-FACTORY] Error creando HTTP.SYS: {ex.Message}");
+                _logger.LogWarning("[SERVER-FACTORY] Usando IOCP como fallback");
+                return new IocpServerProvider(logger);
+            }
+        }
+
+        /// <summary>
+        /// Verifica si el entorno es Windows
+        /// </summary>
+        private bool IsWindowsEnvironment()
+        {
+            try
+            {
+                return RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -142,25 +255,6 @@ namespace FastApi_NetCore.Core.Services
             }
 
             throw new NotSupportedException($"No hay proveedor personalizado registrado para {serverType}");
-        }
-
-        /// <summary>
-        /// Verifica si Kestrel está disponible
-        /// </summary>
-        private bool IsKestrelAvailable()
-        {
-            try
-            {
-                // Intentar cargar el assembly de Kestrel
-                var kestrelAssembly = AppDomain.CurrentDomain.GetAssemblies()
-                    .FirstOrDefault(a => a.GetName().Name?.Contains("Kestrel") == true);
-                
-                return kestrelAssembly != null;
-            }
-            catch
-            {
-                return false;
-            }
         }
 
         /// <summary>
@@ -193,27 +287,55 @@ namespace FastApi_NetCore.Core.Services
         {
             var availableTypes = GetAvailableServerTypes();
 
-            // Si está en producción y Kestrel está disponible, preferirlo
-            if (isProduction && availableTypes.Contains(HttpServerType.Kestrel))
+            if (isProduction)
             {
-                return HttpServerType.Kestrel;
+                if (availableTypes.Contains(HttpServerType.HttpSys))
+                {
+                    _logger.LogInformation("[SERVER-FACTORY] Production mode: selecting HTTP.SYS (kernel-mode) for maximum performance");
+                    return HttpServerType.HttpSys;
+                }
+                if (requiresHttp2 && availableTypes.Contains(HttpServerType.Iocp))
+                {
+                    _logger.LogInformation("[SERVER-FACTORY] Production mode: HTTP/2 required, selecting IOCP");
+                    return HttpServerType.Iocp;
+                }
             }
 
-            // Si requiere HTTP/2, necesitamos Kestrel
-            if (requiresHttp2 && availableTypes.Contains(HttpServerType.Kestrel))
+            if (requiresHttp2 && availableTypes.Contains(HttpServerType.Iocp))
             {
-                return HttpServerType.Kestrel;
+                return HttpServerType.Iocp;
             }
 
-            // Si requiere alta concurrencia, preferir Kestrel
-            if (requiresHighConcurrency && availableTypes.Contains(HttpServerType.Kestrel))
+            if (requiresHighConcurrency && availableTypes.Contains(HttpServerType.Iocp))
             {
-                return HttpServerType.Kestrel;
+                return HttpServerType.Iocp;
             }
 
-            // Por defecto, usar HttpListener (opción educativa)
             return HttpServerType.HttpListener;
         }
+
+        /// <summary>
+        /// Obtiene el mejor tipo de servidor basado en el perfil de hardware
+        /// </summary>
+        public HttpServerType GetRecommendedServerType(HardwarePerformanceProfile profile)
+        {
+            if (profile.SupportsKernelMode && IsWindowsEnvironment() && availableTypes.Contains(HttpServerType.HttpSys))
+            {
+                _logger.LogInformation($"[SERVER-FACTORY] Hardware profile {profile.Name} supports kernel-mode, selecting HTTP.SYS");
+                return HttpServerType.HttpSys;
+            }
+
+            if (profile.Tier >= HardwareTier.Performance && availableTypes.Contains(HttpServerType.Iocp))
+            {
+                _logger.LogInformation($"[SERVER-FACTORY] Hardware profile {profile.Name} (tier {profile.Tier}), selecting IOCP for high performance");
+                return HttpServerType.Iocp;
+            }
+
+            _logger.LogInformation($"[SERVER-FACTORY] Hardware profile {profile.Name} (tier {profile.Tier}), selecting HttpListener (compatible mode)");
+            return HttpServerType.HttpListener;
+        }
+
+        private HttpServerType[] availableTypes => GetAvailableServerTypes();
 
         /// <summary>
         /// Obtiene información detallada de todos los servidores disponibles
@@ -228,7 +350,7 @@ namespace FastApi_NetCore.Core.Services
                 Name = GetServerTypeName(type),
                 Description = GetServerTypeDescription(type),
                 Capabilities = GetServerCapabilities(type),
-                IsRecommendedForProduction = type == HttpServerType.Kestrel,
+                IsRecommendedForProduction = type == HttpServerType.HttpSys,
                 IsEducationalPurpose = type == HttpServerType.HttpListener
             }).ToArray();
         }
@@ -236,15 +358,17 @@ namespace FastApi_NetCore.Core.Services
         private string GetServerTypeName(HttpServerType type) => type switch
         {
             HttpServerType.HttpListener => "HttpListener (.NET Native)",
-            HttpServerType.Kestrel => "Kestrel (ASP.NET Core)",
+            HttpServerType.HttpSys => "HTTP.SYS (Windows Kernel)",
+            HttpServerType.Iocp => "IOCP (Portable High-Performance)",
             HttpServerType.Custom => "Custom Server",
             _ => type.ToString()
         };
 
         private string GetServerTypeDescription(HttpServerType type) => type switch
         {
-            HttpServerType.HttpListener => "Servidor HTTP nativo de .NET, ideal para aprendizaje y prototipos",
-            HttpServerType.Kestrel => "Servidor HTTP de alto rendimiento de ASP.NET Core, ideal para producción",
+            HttpServerType.HttpListener => "Servidor HTTP nativo de .NET, portable, fallback por defecto",
+            HttpServerType.HttpSys => "Driver HTTP.SYS del kernel de Windows, máximo rendimiento (solo Windows)",
+            HttpServerType.Iocp => "I/O Completion Ports portable, alto rendimiento, buena escalabilidad",
             HttpServerType.Custom => "Servidor HTTP personalizado implementado por el usuario",
             _ => "Servidor HTTP genérico"
         };

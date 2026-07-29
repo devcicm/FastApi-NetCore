@@ -12,6 +12,7 @@ namespace FastApi_NetCore.Core.Handlers
     /// </summary>
     public abstract class HttpHandlerBase
     {
+        private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
         protected virtual TimeSpan DefaultTimeout => TimeSpan.FromSeconds(30);
 
         /// <summary>
@@ -105,10 +106,7 @@ namespace FastApi_NetCore.Core.Handlers
         /// </summary>
         protected async Task SendJsonResponseAsync<T>(HttpListenerContext context, T data, CancellationToken cancellationToken = default)
         {
-            var json = JsonSerializer.Serialize(data, new JsonSerializerOptions 
-            { 
-                WriteIndented = true 
-            });
+            var json = JsonSerializer.Serialize(data, JsonOptions);
 
             context.Response.ContentType = "application/json; charset=utf-8";
             context.Response.Headers.Add("X-Response-Generated", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));

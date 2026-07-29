@@ -88,8 +88,12 @@ namespace FastApi_NetCore.Features.Security
                 return;
             }
             
-            // Validar User-Agent
-            if (!IsValidUserAgent(request.UserAgent))
+            // Validar User-Agent (skip for WebSocket upgrades - they may not send standard UA)
+            var upgradeHeader = request.Headers["Upgrade"];
+            var isWebSocketUpgrade = !string.IsNullOrEmpty(upgradeHeader) && 
+                                     upgradeHeader.Equals("websocket", StringComparison.OrdinalIgnoreCase);
+            
+            if (!isWebSocketUpgrade && !IsValidUserAgent(request.UserAgent))
             {
                 await SecurityEventLogger.LogSuspiciousActivity(clientIp, "INVALID_USER_AGENT", 
                     $"Suspicious User-Agent: {request.UserAgent}");
@@ -97,7 +101,7 @@ namespace FastApi_NetCore.Features.Security
                     HttpStatusCode.BadRequest, true);
                 return;
             }
-            
+
             await next();
         }
         
@@ -184,11 +188,11 @@ namespace FastApi_NetCore.Features.Security
         private static bool IsValidUserAgent(string? userAgent)
         {
             if (string.IsNullOrWhiteSpace(userAgent))
-                return false; // User-Agent vacío es sospechoso
+                return true; // Allow empty UA, many clients (WebSocket, HTTP clients) don't send it
             
             // Validar longitud mínima y máxima
             if (userAgent.Length < 10 || userAgent.Length > 512)
-                return false;
+                return true; // Allow unusual lengths, some legitimate clients use short UA
             
             // Detectar User-Agents obviamente maliciosos
             var suspiciousUAs = new[]

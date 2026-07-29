@@ -1,5 +1,5 @@
 using FastApi_NetCore.Features.Logging;
-﻿// ConfigurationManager.cs - Versión corregida
+﻿// ConfigurationManager.cs - Versión corregida con búsqueda multi-ruta
 using FastApi_NetCore.Core.Interfaces;
 using FastApi_NetCore.Core.Utils;
 using Microsoft.Extensions.Configuration;
@@ -14,6 +14,15 @@ namespace FastApi_NetCore.Core.Configuration
     {
         private readonly IConfiguration _configuration;
 
+        private static readonly string[] ConfigSearchPaths = new[]
+        {
+            AppContext.BaseDirectory,
+            Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? AppContext.BaseDirectory,
+            Environment.CurrentDirectory,
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", ".."))
+        };
+
         public ConfigurationManager()
         {
             try
@@ -24,30 +33,33 @@ namespace FastApi_NetCore.Core.Configuration
 
                 Console.WriteLine(ConsoleLogFormatter.FormatSystemStartup());
 
-                // Cargar desde archivo físico en el directorio base (bin)
-                var baseDirectory = AppContext.BaseDirectory;
-                var physicalPath = Path.Combine(baseDirectory, "appsettings.json");
-                
-                // Configurar el builder para usar el archivo físico como fuente principal
-                builder.SetBasePath(baseDirectory)
-                       .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
-                
-                configurationSource = "PHYSICAL FILE (BIN MASTER)";
-                configurationPath = physicalPath;
-                
-                if (File.Exists(physicalPath))
+                var (foundPath, searchAttempts) = FindConfigFile("appsettings.json");
+
+                if (foundPath != null)
                 {
-                    var fileInfo = new FileInfo(physicalPath);
+                    var baseDir = Path.GetDirectoryName(foundPath) ?? AppContext.BaseDirectory;
+                    builder.SetBasePath(baseDir);
+                    builder.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
+                    
+                    configurationSource = "PHYSICAL FILE";
+                    configurationPath = foundPath;
+
+                    var fileInfo = new FileInfo(foundPath);
                     Console.WriteLine(ConsoleLogFormatter.FormatConfigurationLoad(
-                        configurationSource, physicalPath, fileInfo.Length, fileInfo.LastWriteTime));
+                        configurationSource, foundPath, fileInfo.Length, fileInfo.LastWriteTime));
                 }
                 else
                 {
-                    Console.WriteLine("❌ CRITICAL: Master appsettings.json not found in BIN directory!");
-                    throw new FileNotFoundException($"Master configuration file not found: {physicalPath}");
+                    Console.WriteLine("❌ CRITICAL: appsettings.json not found in any search path!");
+                    Console.WriteLine("Searched locations:");
+                    foreach (var path in searchAttempts)
+                    {
+                        Console.WriteLine($"  - {path}");
+                    }
+                    throw new FileNotFoundException(
+                        $"Configuration file 'appsettings.json' not found. Searched: {string.Join(", ", searchAttempts)}");
                 }
 
-                // Agregar variables de entorno para overrides
                 builder.AddEnvironmentVariables();
                 _configuration = builder.Build();
 
@@ -70,23 +82,46 @@ namespace FastApi_NetCore.Core.Configuration
             }
         }
 
+        private static (string? FoundPath, List<string> SearchedPaths) FindConfigFile(string fileName)
+        {
+            var searchedPaths = new List<string>();
+            
+            foreach (var basePath in ConfigSearchPaths)
+            {
+                if (string.IsNullOrEmpty(basePath)) continue;
+                
+                var fullPath = Path.Combine(basePath, fileName);
+                searchedPaths.Add(fullPath);
+                
+                if (File.Exists(fullPath))
+                {
+                    return (fullPath, searchedPaths);
+                }
+            }
+            
+            return (null, searchedPaths);
+        }
+
         public void ConfigureServices(IServiceCollection services)
         {
             // Configurar las opciones usando el sistema de configuración de .NET Core
             services.Configure<ServerConfig>(_configuration.GetSection("ServerConfig"));
             services.Configure<RateLimitConfig>(_configuration.GetSection("RateLimitConfig"));
             services.Configure<ApiKeyConfig>(_configuration.GetSection("ApiKeyConfig"));
-            
+            services.Configure<UsersConfig>(_configuration.GetSection("UsersConfig"));
+            services.Configure<DemoConfig>(_configuration.GetSection("DemoConfig"));
+            services.Configure<CredentialConfig>(_configuration.GetSection("CredentialConfig"));
+
             // Configurar el logger particionado con alta concurrencia
             services.AddSingleton<ILoggerService>(provider =>
             {
                 var config = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<ServerConfig>>();
-                return new PartitionedAsyncLoggerService(config, 
+                return new PartitionedAsyncLoggerService(config,
                     partitionCount: 6,     // 6 partitions para alta concurrencia
                     channelCapacity: 1500  // 9,000 mensajes totales (6 * 1500)
                 );
             });
-            
+
             // Registrar el ConfigurationManager como singleton
             services.AddSingleton<ConfigurationManager>();
         }
@@ -111,6 +146,16 @@ namespace FastApi_NetCore.Core.Configuration
         public ApiKeyConfig GetApiKeyConfig()
         {
             return GetSection<ApiKeyConfig>("ApiKeyConfig");
+        }
+
+        public DemoConfig GetDemoConfig()
+        {
+            return GetSection<DemoConfig>("DemoConfig");
+        }
+
+        public UsersConfig GetUsersConfig()
+        {
+            return GetSection<UsersConfig>("UsersConfig");
         }
 
         // Método para verificar si la configuración se está cargando correctamente
