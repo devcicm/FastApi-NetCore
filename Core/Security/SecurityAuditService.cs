@@ -102,10 +102,20 @@ namespace FastApi_NetCore.Core.Security
         private long _totalEvents = 0;
         private bool _disposed = false;
 
-        public SecurityAuditService(ILoggerService logger, IEventBus eventBus, string auditLogPath = "security_audit.log")
+        public SecurityAuditService(ILoggerService logger, IEventBus eventBus, string? auditLogPath = null)
         {
             _logger = logger;
             _eventBus = eventBus;
+
+            if (string.IsNullOrEmpty(auditLogPath))
+            {
+                var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                var defaultLogDir = !string.IsNullOrEmpty(appDataPath)
+                    ? Path.Combine(appDataPath, "FastApiNetCore", "logs", "audit")
+                    : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", "audit");
+                auditLogPath = Path.Combine(defaultLogDir, "security_audit.log");
+            }
+
             _auditLogPath = Path.GetFullPath(auditLogPath);
             _fileLock = new SemaphoreSlim(1, 1);
             _eventCounts = new ConcurrentDictionary<SecurityEventType, long>();

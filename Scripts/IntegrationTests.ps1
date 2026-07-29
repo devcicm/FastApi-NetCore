@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = "Continue"
 
-$ProjectDir = "C:\Users\Carlos Ivan\source\repos\FastApi NetCore"
+$ProjectDir = $PSScriptRoot
 $BinDir = Join-Path $ProjectDir "bin\Debug\net8.0"
 $ServerPort = 15099
 $ServerIp = "127.0.0.1"

@@ -40,8 +40,8 @@
   
   <!-- Advanced Global Policy Validation -->
   <Target Name="ValidateGlobalPolicies" BeforeTargets="Build">
-    <Message Text="🔍 Running Advanced Global Policy Validation..." Importance="high" />
-    <Exec Command="powershell.exe -ExecutionPolicy Bypass -File &quot;RoslynAnalyzers\Scripts\Advanced-ValidateGlobalPolicies.ps1&quot; -ProjectPath &quot;.&quot;" ContinueOnError="false" CustomErrorRegularExpression="^(FAPI\d{3}): (.*)$" CustomWarningRegularExpression="^WARNING: (.*)$" />
+    <Message Text="Running Global Policy Validation..." Importance="high" />
+    <Exec Command="powershell.exe -ExecutionPolicy Bypass -File &quot;RoslynAnalyzers\Scripts\ValidateGlobalPolicies.ps1&quot; -ProjectPath &quot;.&quot;" ContinueOnError="false" CustomErrorRegularExpression="^(FAPI\d{3}): (.*)$" CustomWarningRegularExpression="^WARNING: (.*)$" />
   </Target>
   <ItemGroup>
     <None Remove="NUL" />

@@ -11,11 +11,17 @@ namespace FastApi_NetCore.Core.Utils
     /// </summary>
     internal static class SecurityEventLogger
     {
-        private static readonly string LogDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Logs", "Security");
-        
+        private static readonly string LogDirectory;
+
         static SecurityEventLogger()
         {
-            // Crear directorio de logs si no existe
+            var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var fastApiLogsPath = Path.Combine(appDataPath, "FastApiNetCore", "logs", "security");
+
+            LogDirectory = !string.IsNullOrEmpty(appDataPath)
+                ? fastApiLogsPath
+                : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", "security");
+
             Directory.CreateDirectory(LogDirectory);
         }
         
