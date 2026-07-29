@@ -253,6 +253,36 @@ namespace FastApi_NetCore.RoslynAnalyzers.Common
             helpLinkUri: "https://github.com/your-repo/docs/analyzers/FAPI031");
 
         // ===================================
+        // 🔒 INTERNAL ENFORCEMENT
+        // ===================================
+
+        /// <summary>
+        /// FAPI040: Handler class must be internal
+        /// </summary>
+        public static readonly DiagnosticDescriptor HandlerClassMustBeInternalRule = new DiagnosticDescriptor(
+            id: "FAPI040",
+            title: "Handler Class Must Be Internal",
+            messageFormat: "Handler class '{0}' must be 'internal', not 'public'. Handlers are implementation details.",
+            category: "Design",
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: true,
+            description: "Handler classes should be 'internal' to maintain encapsulation. Only public contracts/interfaces should be exposed.",
+            helpLinkUri: "https://github.com/your-repo/docs/analyzers/FAPI040");
+
+        /// <summary>
+        /// FAPI041: Handler method must be internal
+        /// </summary>
+        public static readonly DiagnosticDescriptor HandlerMethodMustBeInternalRule = new DiagnosticDescriptor(
+            id: "FAPI041",
+            title: "Handler Method Must Be Internal",
+            messageFormat: "Handler method '{0}' must be 'internal', not 'public'. Handler methods are implementation details.",
+            category: "Design",
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: true,
+            description: "Handler methods should be 'internal' to maintain encapsulation.",
+            helpLinkUri: "https://github.com/your-repo/docs/analyzers/FAPI041");
+
+        // ===================================
         // 🏗️ ARCHITECTURE ANALYZERS (Future)
         // ===================================
 
@@ -295,7 +325,9 @@ namespace FastApi_NetCore.RoslynAnalyzers.Common
                 RouteConfigurationWrongParametersRule,
                 RouteConfigurationCannotBeStaticRule,
                 StreamingHandlerHasNoOverrideMethodsRule,
-                PolicyAttributeButNoRoutesRule
+                PolicyAttributeButNoRoutesRule,
+                HandlerClassMustBeInternalRule,
+                HandlerMethodMustBeInternalRule
             };
         }
 
