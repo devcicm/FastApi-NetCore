@@ -129,24 +129,24 @@ Los analizadores se configuran automáticamente en el archivo `.csproj`:
 ### Ejemplo Correcto:
 ```csharp
 [Authorize(Roles = "Admin")] // ← Política GLOBAL para toda la clase
-public class AdminHandlers
+internal class AdminHandlers
 {
     [RouteConfiguration("/admin/users", HttpMethodType.GET)]
-    public async Task GetUsers() { } // ← Hereda [Authorize] de la clase
-    
+    internal async Task GetUsers(HttpListenerContext context) { } // ← Hereda [Authorize] de la clase
+
     [RouteConfiguration("/admin/config", HttpMethodType.POST)]
-    public async Task UpdateConfig() { } // ← Hereda [Authorize] de la clase
+    internal async Task UpdateConfig(HttpListenerContext context) { } // ← Hereda [Authorize] de la clase
 }
 ```
 
 ### Ejemplo Incorrecto:
 ```csharp
 [Authorize(Roles = "Admin")] // ← Política GLOBAL
-public class AdminHandlers
+internal class AdminHandlers
 {
     [RouteConfiguration("/admin/users", HttpMethodType.GET)]
     [Authorize(Roles = "SuperAdmin")] // ← ERROR FAPI001: Conflicto!
-    public async Task GetUsers() { }
+    internal async Task GetUsers(HttpListenerContext context) { }
 }
 ```
 

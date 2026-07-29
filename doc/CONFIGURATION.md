@@ -3,6 +3,8 @@
 ## Resumen
 El archivo `appsettings.json` es el archivo de configuración centralizado del servidor FastApi NetCore. Controla todos los aspectos del servidor: red, seguridad, autenticación, streaming, multi-tenant, y perfiles de rendimiento.
 
+> **⚠️ Nota sobre Features Experimentales**: Este es un proyecto educacional. Algunas features marcadas como "Experimental" pueden no estar completamente implementadas. Véanse las secciones 7, 8, 9, 10, y 14.
+
 **Ubicación del archivo:**
 - **Proyecto raíz:** `appsettings.json`
 - **Bin output:** `bin/Debug/net8.0/appsettings.json` (copiado automáticamente al build)
@@ -220,7 +222,9 @@ Configuración centralizada de tokens JWT, refresh tokens, API keys y seguridad 
 
 ---
 
-## 7. 📦 **PartitioningConfig** - Particionamiento de Requests
+## 7. 📦 **PartitioningConfig** - Particionamiento de Requests (Experimental)
+
+> **⚠️ Experimental**: Esta feature puede no estar completamente implementada.
 
 ### Propósito
 Sistema de particionamiento de alta concurrencia para distribuir requests entre threads/processores.
@@ -253,7 +257,9 @@ Sistema de particionamiento de alta concurrencia para distribuir requests entre 
 
 ---
 
-## 8. ⚖️ **LoadBalancingConfig** - Balanceo de Carga
+## 8. ⚖️ **LoadBalancingConfig** - Balanceo de Carga (Experimental)
+
+> **⚠️ Experimental**: Esta feature puede no estar completamente implementada.
 
 ### Propósito
 Estrategias de balanceo de carga cuando hay múltiples workers o endpoints de backend.
@@ -290,7 +296,9 @@ Estrategias de balanceo de carga cuando hay múltiples workers o endpoints de ba
 
 ---
 
-## 9. 🚀 **ChannelsConfig** - Canales de Procesamiento
+## 9. 🚀 **ChannelsConfig** - Canales de Procesamiento (Experimental)
+
+> **⚠️ Experimental**: Esta feature puede no estar completamente implementada.
 
 ### Propósito
 Configuración de canales (`System.Threading.Channels`) para procesamiento asíncrono de alta velocidad.
@@ -335,7 +343,9 @@ Configuración de canales (`System.Threading.Channels`) para procesamiento asín
 
 ---
 
-## 10. 🎛️ **PerformanceProfiles** - Perfiles de Rendimiento
+## 10. 🎛️ **PerformanceProfiles** - Perfiles de Rendimiento (Experimental)
+
+> **⚠️ Experimental**: Esta feature puede no estar completamente implementada.
 
 ### Propósito
 Perfiles de configuración preoptimizados para diferentes entornos de ejecución.
@@ -481,6 +491,11 @@ Soporte para múltiples tenants con configuración aislada y connection strings 
 
 ## 13. 🔌 **StreamingConfig** - WebSocket & SSE
 
+> **Nota**: Los valores de `StreamingConfig` son límites globales. Los handlers pueden tener límites más restrictivos vía atributos `[StreamingOptions]`.
+
+### Propósito
+Configuración de conexiones en tiempo real (WebSocket y Server-Sent Events).
+
 ### Propósito
 Configuración de conexiones en tiempo real (WebSocket y Server-Sent Events).
 
@@ -510,7 +525,9 @@ Configuración de conexiones en tiempo real (WebSocket y Server-Sent Events).
 
 ---
 
-## 14. 🔴 **RedisConfig** - Cache Distribuido (Opcional)
+## 14. 🔴 **RedisConfig** - Cache Distribuido (Experimental)
+
+> **⚠️ Experimental**: Esta feature no está completamente implementada. Usar solo para experimentación.
 
 ### Propósito
 Integración con Redis para streaming distribuido y caché entre instancias.

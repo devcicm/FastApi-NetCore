@@ -1,55 +1,42 @@
 # FastApi NetCore Framework
 
-**FastApi NetCore** es un framework de aplicaciones web de alto rendimiento construido sobre .NET 8, diseñado para crear APIs HTTP rápidas, seguras y escalables con facilidad y flexibilidad.
+**FastApi NetCore** es un proyecto **educacional** para aprender y experimentar con APIs HTTP en .NET 8 usando `HttpListener`. Diseñado para entender cómo funcionan los frameworks web internamente: middleware, autenticación, rate limiting y routing.
 
 [![.NET 8](https://img.shields.io/badge/.NET-8.0-purple.svg)](https://dotnet.microsoft.com/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)](#)
 [![Version](https://img.shields.io/badge/version-1.0.0-orange.svg)](#)
 
-## 🌟 Características Principales
+## 🌟 Características Educacionales
 
-### 🚀 Alto Rendimiento
-- **HttpListener optimizado** con pooling de conexiones y manejo asíncrono
-- **Sistema de logging particionado** para máximo throughput
-- **Memory-mapped data management** para operaciones de datos eficientes
-- **Pooling de objetos** para reducir la presión del garbage collector
-- **Rate limiting inteligente** por IP y por endpoint
+### 🎓 Conceptos Implementados
+- **HttpListener** - HTTP server básico para entender cómo funcionan los servidores web
+- **Middleware Pipeline** - Cadena de procesamiento asíncrono (patrón similar a ASP.NET Core)
+- **Handler-based Routing** - Descubrimiento de endpoints por reflexión con atributos
+- **Policy Inheritance** - Políticas globales de clase heredadas automáticamente por métodos
+- **JWT Authentication** - Implementación básica de tokens stateless
+- **Rate Limiting** - Control de tráfico por IP y endpoint
+- **WebSocket & SSE** - Streaming bidireccional y unidireccional
+- **Roslyn Analyzers** - Validación estática de políticas en tiempo de compilación
 
-### 🔐 Seguridad Avanzada
-- **Autenticación JWT** con rotación automática de tokens
-- **Autorización basada en roles** con políticas jerárquicas
-- **Rate limiting por IP y endpoint** con protección anti-DDoS
-- **API Key management** con scopes y expiración
-- **Validación de IP** con rangos personalizables
-- **Middleware de seguridad** con detección de ataques
-
-### 📊 Observabilidad Completa
-- **Distributed tracing** con OpenTelemetry
-- **Health checks** avanzados con métricas detalladas
-- **Logging estructurado** con múltiples niveles
-- **Performance monitoring** en tiempo real
-- **Request tracing** completo con correlación de IDs
-
-### ⚙️ Arquitectura Modular
-- **Dependency injection** integrado
-- **Middleware pipeline** personalizable
-- **Handler-based routing** con atributos declarativos
-- **Configuration management** con hot-reloading
-- **Plugin architecture** para extensibilidad
+### 📚 Propósito
+- **Aprender**: Comprender la arquitectura interna de frameworks web
+- **Experimentar**: Modificar y probar conceptos en un entorno controlado
+- **Enseñar**: Usar como base para cursos de arquitectura de software
 
 ## 📋 Índice
 
 * [🎯 Descripción General](#-descripción-general)
-* [✨ Beneficios y Características Avanzadas](#-beneficios-y-características-avanzadas)
+* [✨ Propósito y Beneficios Educativos](#-propósito-y-beneficios-educativos)
 * [🏗️ Arquitectura del Sistema](#️-arquitectura-del-sistema)
 * [🔐 Jerarquía de Autenticación](#-jerarquía-de-autenticación)
 * [⚙️ Configuración y Despliegue](#️-configuración-y-despliegue)
 * [🛡️ Políticas de Seguridad](#️-políticas-de-seguridad)
 * [📡 Testing con Postman](#-testing-con-postman)
 * [🔬 Ejemplos de Endpoints](#-ejemplos-de-endpoints)
-* [🚦 Rate Limiting y Performance](#-rate-limiting-y-performance)
+* [🚦 Rate Limiting](#-rate-limiting-y-performance)
 * [📊 Monitoreo y Observabilidad](#-monitoreo-y-observabilidad)
+* [🎨 Diagramas de Arquitectura](#-diagramas-de-arquitectura)
 
 ## 🎯 Descripción General
 
@@ -116,6 +103,116 @@ graph TB
 | **📊 Observability Layer** | Logging, métricas y tracing | `EnableDetailedLogging`, `TrackPerformanceMetrics` |
 | **⚡ Performance Layer** | Rate limiting, compresión, caché | `EnableRateLimiting`, `EnableCompression` |
 | **🔧 Configuration Manager** | Gestión de configuración multi-entorno | `appsettings.json`, variables de entorno |
+
+---
+
+## 🎨 Diagramas de Arquitectura
+
+### Diagrama 1: Pipeline de Middleware
+```mermaid
+graph LR
+    A[HTTP Request] --> B[Request Tracing]
+    B --> C[Concurrency Throttle]
+    C --> D[CORS Validation]
+    D --> E[Response Cache]
+    E --> F[Compression]
+    F --> G[Logging Middleware]
+    G --> H[IP Filter]
+    H --> I[Rate Limiting]
+    I --> J[API Key Validation]
+    J --> K[JWT Authentication]
+    K --> L[Authorization]
+    L --> M[Service Provider]
+    M --> N[Router & Handlers]
+    N --> O[HTTP Response]
+```
+
+### Diagrama 2: Ciclo de Vida de una Request HTTP
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as HttpListener
+    participant M as Middleware Pipeline
+    participant R as HttpRouter
+    participant H as Handler
+    participant P as Policy Validator
+
+    C->>S: HTTP Request
+    S->>M: Process Request
+    M->>P: Validate Policies
+    P->>R: Route to Handler
+    R->>H: Invoke Handler
+    H->>M: Response
+    M->>S: Processed Response
+    S->>C: HTTP Response
+```
+
+### Diagrama 3: Herencia de Políticas Globales
+```mermaid
+graph TB
+    subgraph "AdminSystemHandlers (Global Policy)"
+        A1[Authorize JWT + Admin]
+        A2[RateLimit 30/10min]
+    end
+
+    subgraph "Métodos Heredados"
+        M1["GetHealth() - hereda A1, A2"]
+        M2["GetConfig() - hereda A1, A2"]
+        M3["ForceGC() - hereda A1, A2"]
+    end
+
+    A1 --> M1
+    A1 --> M2
+    A1 --> M3
+    A2 --> M1
+    A2 --> M2
+    A2 --> M3
+```
+
+### Diagrama 4: Descubrimiento de Handlers por Reflección
+```mermaid
+graph TD
+    A[App Start] --> B[Scan Assemblies]
+    B --> C{Find Types with RouteConfiguration}
+    C --> D[Filter: Inherits BaseStreamingHandler?]
+    D -->|Yes| E[Register Streaming Route]
+    D -->|No| F[Register HTTP Route]
+    E --> G[Build Route Table]
+    F --> G
+    G --> H[HttpRouter Ready]
+```
+
+### Diagrama 5: Flujo de Autenticación JWT
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant M as Middleware
+    participant J as JwtService
+    participant H as Handler
+
+    C->>M: Request + Bearer Token
+    M->>J: Validate Token
+    J->>J: Check Signature & Expiry
+    alt Token Valid
+        J-->>M: ClaimsPrincipal
+        M->>H: Invoke with User Context
+        H-->>M: Response
+    else Token Invalid
+        J-->>M: 401 Unauthorized
+        M-->>C: 401 Response
+    end
+```
+
+### Diagrama 6: Rate Limiting con Sliding Window
+```mermaid
+graph LR
+    A[Request] --> B{Rate Limit Check}
+    B -->|Under Limit| C[Allow]
+    B -->|Over Limit| D[429 Too Many Requests]
+    C --> E[Process Request]
+    E --> F[Update Counter]
+    F --> G[(Sliding Window)]
+```
 
 ---
 
@@ -507,7 +604,7 @@ internal class AdminSystemHandlers
         // ✅ Hereda: JWT + Admin + Rate limit automáticamente
     }
 
-    [RouteConfiguration("/admin/system/gc-collect", HttpMethodType.POST)]  
+    [RouteConfiguration("/admin/system/gc-collect", HttpMethodType.POST)]
     internal async Task ForceGC(HttpListenerContext context)
     {
         // ✅ Hereda: JWT + Admin + Rate limit automáticamente
@@ -518,10 +615,10 @@ internal class AdminSystemHandlers
 #### **🎯 Controlador con Políticas Específicas por Método**
 ```csharp
 /// <summary>
-/// Controlador público con autenticación selectiva
+/// Controlador con autenticación selectiva
 /// </summary>
 [RateLimit(1000, 60)] // Solo rate limiting global
-internal class PublicApiHandlers  
+internal class PublicApiHandlers
 {
     [RouteConfiguration("/api/public/status", HttpMethodType.GET)]
     internal async Task GetStatus(HttpListenerContext context)
