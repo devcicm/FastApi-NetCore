@@ -13,21 +13,29 @@ namespace FastApi_NetCore.Features.RateLimit
     {
         private readonly RateLimitConfig _config;
         private readonly ConcurrentDictionary<string, ClientRateLimitInfo> _clientRequests = new();
+        private static volatile bool _rateLimitBypassed = false;
+        private static Timer? _bypassResetTimer;
 
         public RateLimitService(IOptions<RateLimitConfig> config)
         {
             _config = config.Value;
         }
 
+        public bool IsBypassed => _rateLimitBypassed;
+
         public bool IsRequestAllowed(string clientId, string endpoint)
         {
+            if (_rateLimitBypassed)
+            {
+                return true;
+            }
+
             var rule = GetRateLimitRule(clientId, endpoint);
             var nowTicks = DateTime.UtcNow.Ticks;
             var cutoffTicks = nowTicks - rule.TimeWindow.Ticks;
 
             var clientInfo = _clientRequests.GetOrAdd(clientId, _ => new ClientRateLimitInfo());
 
-            // Clean up old entries using lock-free operations
             clientInfo.CleanOldTimestamps(cutoffTicks);
 
             if (clientInfo.GetCurrentCount() >= rule.RequestLimit)
@@ -39,12 +47,34 @@ namespace FastApi_NetCore.Features.RateLimit
             return true;
         }
 
+        public void EnableBypass(TimeSpan? duration = null)
+        {
+            _rateLimitBypassed = true;
+            _bypassResetTimer?.Dispose();
+            _bypassResetTimer = null;
+
+            if (duration.HasValue)
+            {
+                _bypassResetTimer = new Timer(_ =>
+                {
+                    DisableBypass();
+                }, null, duration.Value, Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        public void DisableBypass()
+        {
+            _rateLimitBypassed = false;
+            _bypassResetTimer?.Dispose();
+            _bypassResetTimer = null;
+        }
+
         public int GetRetryAfter(string clientId, string endpoint)
         {
             var rule = GetRateLimitRule(clientId, endpoint);
             var nowTicks = DateTime.UtcNow.Ticks;
 
-            if (_clientRequests.TryGetValue(clientId, out var clientInfo) && 
+            if (_clientRequests.TryGetValue(clientId, out var clientInfo) &&
                 clientInfo.TryGetOldestTimestamp(out var oldestTimestampTicks))
             {
                 var timePassedTicks = nowTicks - oldestTimestampTicks;
@@ -57,19 +87,16 @@ namespace FastApi_NetCore.Features.RateLimit
 
         private RateLimitRule GetRateLimitRule(string clientId, string endpoint)
         {
-            // Check for client-specific rules
             if (_config.ClientSpecificRules.TryGetValue(clientId, out var clientRule))
             {
                 return clientRule;
             }
 
-            // Check for endpoint-specific rules
             if (_config.EndpointSpecificRules.TryGetValue(endpoint, out var endpointRule))
             {
                 return endpointRule;
             }
 
-            // Return default rule
             return new RateLimitRule
             {
                 RequestLimit = _config.DefaultRequestLimit,

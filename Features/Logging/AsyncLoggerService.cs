@@ -13,7 +13,7 @@ namespace FastApi_NetCore.Features.Logging
     /// <summary>
     /// High-performance async logger service using Channels for lock-free operation
     /// </summary>
-    public class AsyncLoggerService : ILoggerService, IDisposable
+    public class AsyncLoggerService : ILoggerService, IDisposable, IAsyncDisposable
     {
         private readonly ServerConfig _serverConfig;
         private readonly Channel<LogEntry> _logChannel;
@@ -211,22 +211,19 @@ namespace FastApi_NetCore.Features.Logging
             };
         }
 
-        public async void Dispose()
+        public async ValueTask DisposeAsync()
         {
             if (_disposed) return;
             _disposed = true;
 
             try
             {
-                // Signal completion and wait for background task
                 _logChannel.Writer.Complete();
-                
-                // Wait for background processing to complete with timeout
+
                 await _backgroundLogger.WaitAsync(TimeSpan.FromSeconds(5));
             }
             catch (TimeoutException)
             {
-                // Force cancellation if timeout exceeded
                 _cancellationTokenSource.Cancel();
             }
             finally
@@ -234,6 +231,11 @@ namespace FastApi_NetCore.Features.Logging
                 _cancellationTokenSource.Dispose();
                 _backgroundLogger?.Dispose();
             }
+        }
+
+        public void Dispose()
+        {
+            DisposeAsync().GetAwaiter().GetResult();
         }
 
         private class LogEntry

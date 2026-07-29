@@ -18,6 +18,7 @@ namespace FastApi_NetCore.Features.RequestProcessing
     {
         private readonly DistributedChannelManager<HttpRequestTask> _channelManager;
         private readonly RequestProcessorConfiguration _config;
+        private static long _requestIdCounter;
 
         public PartitionedRequestProcessor(RequestProcessorConfiguration? config = null)
         {
@@ -47,7 +48,7 @@ namespace FastApi_NetCore.Features.RequestProcessing
                 Context = context,
                 Handler = handler,
                 EnqueuedAt = DateTime.UtcNow,
-                RequestId = Guid.NewGuid().ToString("N")[..8]
+                RequestId = Interlocked.Increment(ref _requestIdCounter).ToString("X16")
             };
 
             // Determine priority based on request characteristics
@@ -66,7 +67,7 @@ namespace FastApi_NetCore.Features.RequestProcessing
                 Context = context,
                 Handler = handler,
                 EnqueuedAt = DateTime.UtcNow,
-                RequestId = Guid.NewGuid().ToString("N")[..8]
+                RequestId = Interlocked.Increment(ref _requestIdCounter).ToString("X16")
             };
 
             var priority = DeterminePriority(context);

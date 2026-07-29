@@ -395,6 +395,11 @@ namespace FastApi_NetCore.Core.Observability
     {
         private readonly string _filePath;
         private readonly SemaphoreSlim _writeSemaphore = new(1, 1);
+        private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+        };
 
         public JsonFileTraceExporter(string filePath)
         {
@@ -406,11 +411,7 @@ namespace FastApi_NetCore.Core.Observability
             await _writeSemaphore.WaitAsync();
             try
             {
-                var json = System.Text.Json.JsonSerializer.Serialize(traces, new System.Text.Json.JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
-                });
+                var json = System.Text.Json.JsonSerializer.Serialize(traces, JsonOptions);
                 
                 await File.AppendAllTextAsync(_filePath, json + Environment.NewLine);
             }
@@ -424,12 +425,11 @@ namespace FastApi_NetCore.Core.Observability
     public class OpenTelemetryTraceExporter : ITraceExporter
     {
         private readonly string _endpoint;
-        private readonly HttpClient _httpClient;
+        private static readonly HttpClient HttpClient = new();
 
         public OpenTelemetryTraceExporter(string endpoint)
         {
             _endpoint = endpoint;
-            _httpClient = new HttpClient();
         }
 
         public async Task ExportAsync(List<CompletedTrace> traces)
@@ -441,7 +441,7 @@ namespace FastApi_NetCore.Core.Observability
                 var json = System.Text.Json.JsonSerializer.Serialize(otlpTraces);
                 
                 var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync($"{_endpoint}/v1/traces", content);
+                var response = await HttpClient.PostAsync($"{_endpoint}/v1/traces", content);
                 
                 if (!response.IsSuccessStatusCode)
                 {

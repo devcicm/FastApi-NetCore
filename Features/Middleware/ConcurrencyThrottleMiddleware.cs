@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Options;
 using System.Collections.Concurrent;
 using System.Net;
+using global::System.Text.Json;
 using FastApi_NetCore.Core.Interfaces;
+using FastApi_NetCore.Core.Utils.Pooling;
 
 namespace FastApi_NetCore.Features.Middleware
 {
@@ -13,6 +15,12 @@ namespace FastApi_NetCore.Features.Middleware
         private readonly ConcurrentDictionary<string, DateTime> _clientLastRequest;
         private readonly Timer _cleanupTimer;
         private volatile int _activeConnections = 0;
+        
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            WriteIndented = false
+        };
 
         public ConcurrencyThrottleMiddleware(IOptions<ServerConfig> serverConfig, ILoggerService logger)
         {
@@ -21,7 +29,6 @@ namespace FastApi_NetCore.Features.Middleware
             _connectionSemaphore = new SemaphoreSlim(_serverConfig.MaxConcurrentConnections, _serverConfig.MaxConcurrentConnections);
             _clientLastRequest = new ConcurrentDictionary<string, DateTime>();
             
-            // Cleanup timer para remover clientes inactivos cada minuto
             _cleanupTimer = new Timer(CleanupInactiveClients, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         }
 
@@ -62,7 +69,7 @@ namespace FastApi_NetCore.Features.Middleware
             {
                 context.Response.StatusCode = (int)statusCode;
                 context.Response.ContentType = "application/json";
-                
+
                 var errorResponse = new
                 {
                     Error = statusCode.ToString(),
@@ -72,11 +79,22 @@ namespace FastApi_NetCore.Features.Middleware
                     MaxConnections = _serverConfig.MaxConcurrentConnections
                 };
 
-                var jsonResponse = System.Text.Json.JsonSerializer.Serialize(errorResponse);
-                var buffer = System.Text.Encoding.UTF8.GetBytes(jsonResponse);
-                
-                context.Response.ContentLength64 = buffer.Length;
-                await context.Response.OutputStream.WriteAsync(buffer, 0, buffer.Length);
+                var pooled = MemoryStreamPool.Shared.Acquire();
+                byte[] output;
+                try
+                {
+                    var stream = pooled.AsStream();
+                    await JsonSerializer.SerializeAsync(stream, errorResponse, JsonOptions);
+                    output = pooled.Buffer.Span.Slice(0, pooled.Length).ToArray();
+                }
+                finally
+                {
+                    pooled.Reset();
+                    MemoryStreamPool.Shared.Release(pooled);
+                }
+
+                context.Response.ContentLength64 = output.Length;
+                await context.Response.OutputStream.WriteAsync(output, 0, output.Length);
                 context.Response.OutputStream.Close();
             }
             catch (Exception ex)

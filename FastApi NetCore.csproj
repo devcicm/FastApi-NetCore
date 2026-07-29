@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableCpanel>true</EnableCpanel>
+    <DefineConstants>$(DefineConstants);ENABLE_CPANEL=$(EnableCpanel)</DefineConstants>
   </PropertyGroup>
 
 
@@ -40,8 +42,8 @@
   
   <!-- Advanced Global Policy Validation -->
   <Target Name="ValidateGlobalPolicies" BeforeTargets="Build">
-    <Message Text="🔍 Running Advanced Global Policy Validation..." Importance="high" />
-    <Exec Command="powershell.exe -ExecutionPolicy Bypass -File &quot;RoslynAnalyzers\Scripts\Advanced-ValidateGlobalPolicies.ps1&quot; -ProjectPath &quot;.&quot;" ContinueOnError="false" CustomErrorRegularExpression="^(FAPI\d{3}): (.*)$" CustomWarningRegularExpression="^WARNING: (.*)$" />
+    <Message Text="Running Global Policy Validation..." Importance="high" />
+    <Exec Command="powershell.exe -ExecutionPolicy Bypass -File &quot;RoslynAnalyzers\Scripts\ValidateGlobalPolicies.ps1&quot; -ProjectPath &quot;.&quot;" ContinueOnError="false" CustomErrorRegularExpression="^(FAPI\d{3}): (.*)$" CustomWarningRegularExpression="^WARNING: (.*)$" />
   </Target>
   <ItemGroup>
     <None Remove="NUL" />
@@ -52,11 +54,25 @@
     <Compile Include="RoslynAnalyzers\Suppressions\GlobalSuppressions.cs" Link="GlobalSuppressions.cs" />
   </ItemGroup>
 
-  <!-- Configuración automática de appsettings.json como archivo maestro único -->
-	<Target Name="EnsureMasterConfig" BeforeTargets="Build">
-		<Message Text="Ensuring master configuration is set up in output directory" Importance="high" />
-	</Target>
+  <!-- Copia automática de appsettings.json al directorio de salida -->
+  <ItemGroup>
+    <None Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
-  <!-- Incluir el archivo de configuración maestro único -->
+  <!-- Copia de archivos estáticos de CPanel al directorio de salida -->
+  <ItemGroup Condition="'$(EnableCpanel)' == 'true'">
+    <Content Include="Core\Cpanel\Static\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="Core\Cpanel\Static" />
+  </ItemGroup>
+
+  <!-- CPanel source files - conditional compilation -->
+  <ItemGroup Condition="'$(EnableCpanel)' != 'true'">
+    <Compile Remove="Core\Cpanel\**\*.cs" />
+  </ItemGroup>
+
+  <!-- Excluir Tests de la compilación del proyecto principal -->
+  <ItemGroup>
+    <Compile Remove="Tests\**\*.cs" />
+    <None Include="Tests\**\*" />
+  </ItemGroup>
 
 </Project>

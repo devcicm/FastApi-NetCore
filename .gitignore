@@ -368,4 +368,8 @@ FodyWeavers.xsd
 # Documentation folder
 Documentation/
 
-Models/
+# Plan documents (excluded from versioning)
+.plan/
+
+# Windows reserved filenames
+NUL

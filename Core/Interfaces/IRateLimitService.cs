@@ -10,5 +10,8 @@ namespace FastApi_NetCore.Core.Interfaces
     {
         bool IsRequestAllowed(string clientId, string endpoint);
         int GetRetryAfter(string clientId, string endpoint);
+        bool IsBypassed { get; }
+        void EnableBypass(TimeSpan? duration = null);
+        void DisableBypass();
     }
 }

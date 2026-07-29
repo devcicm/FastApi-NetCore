@@ -1,4 +1,6 @@
 using FastApi_NetCore.Core.Attributes;
+using FastApi_NetCore.Core.Interfaces.Streaming;
+using FastApi_NetCore.Core.Streaming;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,7 +28,7 @@ namespace FastApi_NetCore.Core.Validation
 
             // Get class-level attributes (GLOBAL POLICIES)
             var classAuthorize = type.GetCustomAttribute<AuthorizeAttribute>();
-            var classIpRange = type.GetCustomAttribute<IpRangeAttribute>();  
+            var classIpRange = type.GetCustomAttribute<IpRangeAttribute>();
             var classRateLimit = type.GetCustomAttribute<RateLimitAttribute>();
 
             // Find all route methods
@@ -54,7 +56,7 @@ namespace FastApi_NetCore.Core.Validation
                     }
                 }
 
-                // Check for DUPLICATE IP RANGE attributes  
+                // Check for DUPLICATE IP RANGE attributes
                 if (classIpRange != null)
                 {
                     var methodIpRange = method.GetCustomAttribute<IpRangeAttribute>();
@@ -102,15 +104,64 @@ namespace FastApi_NetCore.Core.Validation
         }
 
         /// <summary>
+        /// Validates streaming handler rules:
+        /// - Classes with [WebSocket] or [Sse] must inherit from BaseStreamingHandler
+        /// - Cannot have both [WebSocket] and [Sse] on same class
+        /// </summary>
+        public static void ValidateStreamingHandlers(Type handlerType)
+        {
+            var errors = new List<string>();
+
+            var hasWebSocket = handlerType.GetCustomAttribute<WebSocketAttribute>() != null;
+            var hasSse = handlerType.GetCustomAttribute<SseAttribute>() != null;
+
+            // Check for both WebSocket and Sse on same class
+            if (hasWebSocket && hasSse)
+            {
+                errors.Add($"❌ STREAMING VIOLATION: {handlerType.Name}\n" +
+                           $"   🚫 Cannot have both [WebSocket] and [Sse] attributes on the same class\n" +
+                           $"   💡 Solution: Create separate handler classes for WebSocket and SSE endpoints");
+            }
+
+            // Check inheritance for streaming handlers
+            if (hasWebSocket || hasSse)
+            {
+                var baseType = handlerType.BaseType;
+                var inheritsFromBaseStreamingHandler = false;
+
+                while (baseType != null && baseType != typeof(object))
+                {
+                    if (baseType == typeof(BaseStreamingHandler))
+                    {
+                        inheritsFromBaseStreamingHandler = true;
+                        break;
+                    }
+                    baseType = baseType.BaseType;
+                }
+
+                if (!inheritsFromBaseStreamingHandler)
+                {
+                    var attrType = hasWebSocket ? "[WebSocket]" : "[Sse]";
+                    errors.Add($"❌ STREAMING VIOLATION: {handlerType.Name}\n" +
+                               $"   {attrType} requires class to inherit from BaseStreamingHandler\n" +
+                               $"   💡 Solution: Make {handlerType.Name} inherit from BaseStreamingHandler");
+                }
+            }
+
+            if (errors.Any())
+            {
+                throw new InvalidOperationException(
+                    $"🚨 STREAMING HANDLER VALIDATION FAILED for {handlerType.Name}\n\n" +
+                    string.Join("\n\n", errors));
+            }
+        }
+
+        /// <summary>
         /// Validates all handler types in the current domain for global policy compliance
         /// </summary>
         public static void ValidateAllHandlers()
         {
-            var handlerTypes = AppDomain.CurrentDomain.GetAssemblies()
-                .SelectMany(a => a.GetTypes())
-                .Where(t => t.IsClass && !t.IsAbstract)
-                .Where(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-                             .Any(m => m.GetCustomAttribute<RouteConfigurationAttribute>() != null));
+            var handlerTypes = FindAllHandlerTypes();
 
             var allErrors = new List<string>();
 
@@ -118,12 +169,23 @@ namespace FastApi_NetCore.Core.Validation
             {
                 try
                 {
-                    // Create instance to validate
-                    var instance = Activator.CreateInstance(handlerType, new object[0]) ??
-                                   throw new InvalidOperationException($"Cannot create instance of {handlerType.Name}");
-                    ValidateGlobalPolicies(instance);
+                    // Validate HTTP handler policies
+                    if (HasRouteConfigurationMethods(handlerType))
+                    {
+                        var instance = Activator.CreateInstance(handlerType, new object[0]) ??
+                                       throw new InvalidOperationException($"Cannot create instance of {handlerType.Name}");
+                        ValidateGlobalPolicies(instance);
+                    }
+
+                    // Validate streaming handler rules
+                    if (handlerType.GetCustomAttribute<WebSocketAttribute>() != null ||
+                        handlerType.GetCustomAttribute<SseAttribute>() != null)
+                    {
+                        ValidateStreamingHandlers(handlerType);
+                    }
                 }
-                catch (InvalidOperationException ex) when (ex.Message.Contains("GLOBAL POLICY VALIDATION FAILED"))
+                catch (InvalidOperationException ex) when (ex.Message.Contains("GLOBAL POLICY VALIDATION FAILED") ||
+                                                          ex.Message.Contains("STREAMING HANDLER VALIDATION FAILED"))
                 {
                     allErrors.Add(ex.Message);
                 }
@@ -144,6 +206,37 @@ namespace FastApi_NetCore.Core.Validation
             }
         }
 
+        private static bool HasRouteConfigurationMethods(Type t)
+        {
+            return t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                   .Any(m => m.GetCustomAttribute<RouteConfigurationAttribute>() != null);
+        }
+
+        private static IEnumerable<Type> FindAllHandlerTypes()
+        {
+            return AppDomain.CurrentDomain.GetAssemblies()
+                .SelectMany(a => a.GetTypes())
+                .Where(t => t.IsClass && !t.IsAbstract && IsHandlerType(t));
+        }
+
+        private static bool IsHandlerType(Type t)
+        {
+            // HTTP handlers have methods with RouteConfigurationAttribute
+            var hasRouteConfig = t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                                  .Any(m => m.GetCustomAttribute<RouteConfigurationAttribute>() != null);
+            if (hasRouteConfig) return true;
+
+            // WebSocket handlers have WebSocketAttribute
+            var hasWebSocket = t.GetCustomAttribute<WebSocketAttribute>() != null;
+            if (hasWebSocket) return true;
+
+            // SSE handlers have SseAttribute
+            var hasSse = t.GetCustomAttribute<SseAttribute>() != null;
+            if (hasSse) return true;
+
+            return false;
+        }
+
         /// <summary>
         /// Gets a summary of the global policies for a handler type
         /// </summary>
@@ -154,7 +247,7 @@ namespace FastApi_NetCore.Core.Validation
             var classAuthorize = handlerType.GetCustomAttribute<AuthorizeAttribute>();
             if (classAuthorize != null)
             {
-                policies.Add($"🔒 Authorization: {classAuthorize.Type}" + 
+                policies.Add($"🔒 Authorization: {classAuthorize.Type}" +
                            (string.IsNullOrEmpty(classAuthorize.Roles) ? "" : $" + Roles=[{classAuthorize.Roles}]"));
             }
 

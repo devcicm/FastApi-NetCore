@@ -12,5 +12,6 @@ namespace FastApi_NetCore.Core.Interfaces
         ApiKeyInfo GetApiKeyInfo(string apiKey);
         bool HasPermission(string apiKey, string permission);
         bool HasRole(string apiKey, string role);
+        string? GetTenantId(string apiKey);
     }
 }

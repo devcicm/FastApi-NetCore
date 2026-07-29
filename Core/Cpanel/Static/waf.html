@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPanel - WAF</title>
+    <link rel="stylesheet" href="/cpanel/css/cpanel.css">
+</head>
+<body>
+    <nav class="nav">
+        <div class="container nav-content">
+            <a href="/cpanel/dashboard.html" class="nav-brand">⚙️ CPanel</a>
+            <ul class="nav-links">
+                <li><a href="/cpanel/dashboard.html">Dashboard</a></li>
+                <li><a href="/cpanel/tenants.html">Tenants</a></li>
+                <li><a href="/cpanel/contracts.html">Contratos</a></li>
+                <li><a href="/cpanel/waf.html" class="active">WAF</a></li>
+                <li><a href="/cpanel/settings.html">Settings</a></li>
+                <li><a href="/cpanel/events.html">Events</a></li>
+            </ul>
+            <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <main class="main">
+        <div class="container">
+            <div class="page-header flex-between">
+                <div>
+                    <h1 class="page-title">🛡️ Web Application Firewall</h1>
+                    <p class="page-subtitle">Estado y configuración del WAF</p>
+                </div>
+                <div id="wafStatus" class="status-badge status-healthy">WAF Activo</div>
+            </div>
+
+            <div class="grid grid-4 mb-3">
+                <div class="metric-card">
+                    <div class="metric-value" id="totalRequests">0</div>
+                    <div class="metric-label">Total Requests</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value text-danger" id="blockedRequests">0</div>
+                    <div class="metric-label">Bloqueados</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value text-warning" id="violationsDetected">0</div>
+                    <div class="metric-label">Violaciones</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value" id="uptime">-</div>
+                    <div class="metric-label">Uptime</div>
+                </div>
+            </div>
+
+            <div class="grid grid-2">
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">Violaciones por Tipo</h2>
+                    </div>
+                    <div id="violationsByType" class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Tipo</th>
+                                    <th>Count</th>
+                                    <th>Última</th>
+                                </tr>
+                            </thead>
+                            <tbody id="violationsTableBody">
+                                <tr><td colspan="3" class="text-center">Cargando...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">Top IPs Bloqueadas</h2>
+                    </div>
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>IP</th>
+                                    <th>Bloqueos</th>
+                                    <th>Último</th>
+                                    <th>Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody id="blockedIpsTableBody">
+                                <tr><td colspan="4" class="text-center">Cargando...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mt-3">
+                <div class="card-header">
+                    <h2 class="card-title">Reglas WAF</h2>
+                    <span class="text-muted">Habilitar/deshabilitar reglas</span>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Nombre</th>
+                                <th>Tipo</th>
+                                <th>Severidad</th>
+                                <th>Acción</th>
+                                <th>Match Count</th>
+                                <th>Estado</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rulesTableBody">
+                            <tr><td colspan="7" class="text-center">Cargando...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card mt-3">
+                <div class="card-header">
+                    <h2 class="card-title">Violaciones Recientes</h2>
+                    <div class="flex gap-2">
+                        <button class="btn btn-sm btn-secondary" onclick="loadViolations()">Actualizar</button>
+                        <button class="btn btn-sm btn-secondary" onclick="exportViolations()">Exportar CSV</button>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Rule</th>
+                                <th>Tipo</th>
+                                <th>Severidad</th>
+                                <th>IP</th>
+                                <th>Path</th>
+                                <th>Valor Matched</th>
+                            </tr>
+                        </thead>
+                        <tbody id="recentViolationsTableBody">
+                            <tr><td colspan="7" class="text-center">Cargando...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div id="modalContainer"></div>
+
+    <footer class="footer">
+        <div class="container">
+            <p>CPanel v1.0.0</p>
+        </div>
+    </footer>
+
+    <script>
+        let wafStatus = {};
+        let rules = [];
+        let violations = [];
+        let eventSource = null;
+
+        function checkAuth() {
+            const token = localStorage.getItem('cpanel_token');
+            if (!token) {
+                window.location.href = '/cpanel/index.html';
+                return null;
+            }
+            return token;
+        }
+
+        function getHeaders() {
+            return {
+                'Authorization': `Bearer ${localStorage.getItem('cpanel_token')}`,
+                'Content-Type': 'application/json'
+            };
+        }
+
+        async function loadWafStatus() {
+            try {
+                const res = await fetch('/cpanel/api/waf/status', { headers: getHeaders() });
+                if (res.ok) {
+                    wafStatus = await res.json();
+                    renderWafStatus();
+                } else {
+                    setErrorState('wafStatus');
+                }
+            } catch (error) {
+                console.error('Error loading WAF status:', error);
+                setErrorState('wafStatus');
+            }
+        }
+
+        async function loadRules() {
+            try {
+                const res = await fetch('/cpanel/api/waf/rules', { headers: getHeaders() });
+                if (res.ok) {
+                    rules = await res.json();
+                    renderRules();
+                } else {
+                    setErrorState('rulesTableBody');
+                }
+            } catch (error) {
+                console.error('Error loading rules:', error);
+                setErrorState('rulesTableBody');
+            }
+        }
+
+        async function loadViolations() {
+            try {
+                const res = await fetch('/cpanel/api/waf/violations?limit=100', { headers: getHeaders() });
+                if (res.ok) {
+                    violations = await res.json();
+                    renderViolations();
+                } else {
+                    setErrorState('recentViolationsTableBody');
+                }
+            } catch (error) {
+                console.error('Error loading violations:', error);
+                setErrorState('recentViolationsTableBody');
+            }
+        }
+
+        function setErrorState(tableBodyId) {
+            const tbody = document.getElementById(tableBodyId);
+            if (tbody && tbody.querySelector('tr td.text-center')) {
+                tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger">Error al cargar datos</td></tr>`;
+            }
+        }
+
+        function renderWafStatus() {
+            document.getElementById('totalRequests').textContent = formatNumber(wafStatus.totalRequests || 0);
+            document.getElementById('blockedRequests').textContent = formatNumber(wafStatus.blockedRequests || 0);
+            document.getElementById('violationsDetected').textContent = formatNumber(wafStatus.violationsDetected || 0);
+            document.getElementById('uptime').textContent = formatUptime(wafStatus.uptimeSeconds || 0);
+
+            const statusEl = document.getElementById('wafStatus');
+            if (wafStatus.isEnabled) {
+                statusEl.textContent = 'WAF Activo';
+                statusEl.className = 'status-badge status-healthy';
+            } else {
+                statusEl.textContent = 'WAF Inactivo';
+                statusEl.className = 'status-badge status-danger';
+            }
+
+            renderViolationsByType();
+            renderBlockedIps();
+        }
+
+        function renderViolationsByType() {
+            const tbody = document.getElementById('violationsTableBody');
+            const byType = wafStatus.violationsByType || {};
+
+            const entries = Object.entries(byType).sort((a, b) => b[1] - a[1]);
+
+            if (entries.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted">Sin datos</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = entries.map(([type, count]) => `
+                <tr>
+                    <td><span class="status-badge">${type}</span></td>
+                    <td>${formatNumber(count)}</td>
+                    <td class="text-muted">-</td>
+                </tr>
+            `).join('');
+        }
+
+        function renderBlockedIps() {
+            const tbody = document.getElementById('blockedIpsTableBody');
+            const topIps = wafStatus.topBlockedIps || [];
+
+            if (topIps.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">Sin bloqueos</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = topIps.map(ip => `
+                <tr>
+                    <td><code>${ip.ip}</code></td>
+                    <td>${ip.count}</td>
+                    <td class="text-muted">${ip.lastBlocked ? new Date(ip.lastBlocked).toLocaleString() : '-'}</td>
+                    <td>
+                        <button class="btn btn-sm btn-success" onclick="unblockIp('${ip.ip}')">Desbloquear</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function renderRules() {
+            const tbody = document.getElementById('rulesTableBody');
+
+            if (rules.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">No hay reglas</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = rules.map(rule => `
+                <tr>
+                    <td><code>${rule.id}</code></td>
+                    <td>${rule.name}</td>
+                    <td><span class="status-badge">${rule.type}</span></td>
+                    <td><span class="status-badge status-${getSeverityClass(rule.severity)}">${rule.severity}</span></td>
+                    <td>${rule.action}</td>
+                    <td>${formatNumber(rule.matchCount || 0)}</td>
+                    <td>
+                        <label class="toggle-switch">
+                            <input type="checkbox" ${rule.isEnabled ? 'checked' : ''}
+                                   onchange="toggleRule('${rule.id}')">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function renderViolations() {
+            const tbody = document.getElementById('recentViolationsTableBody');
+
+            if (violations.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">Sin violaciones recientes</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = violations.map(v => `
+                <tr>
+                    <td class="text-nowrap">${new Date(v.timestamp).toLocaleString()}</td>
+                    <td><code>${v.ruleId}</code></td>
+                    <td><span class="status-badge">${v.type}</span></td>
+                    <td><span class="status-badge status-${getSeverityClass(v.severity)}">${v.severity}</span></td>
+                    <td><code>${v.clientIp}</code></td>
+                    <td>${v.requestPath || '-'}</td>
+                    <td class="text-muted" style="max-width: 200px; overflow: hidden; text-overflow: ellipsis;">
+                        ${v.matchedValue || '-'}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function getSeverityClass(severity) {
+            const classes = {
+                'Critical': 'danger',
+                'High': 'danger',
+                'Medium': 'warning',
+                'Low': 'healthy'
+            };
+            return classes[severity] || 'degraded';
+        }
+
+        async function toggleRule(ruleId) {
+            try {
+                const res = await fetch(`/cpanel/api/waf/rules/${ruleId}/toggle`, {
+                    method: 'POST',
+                    headers: getHeaders()
+                });
+
+                if (!res.ok) {
+                    loadRules();
+                    alert('Error al cambiar estado de regla');
+                }
+            } catch (error) {
+                loadRules();
+                alert('Error de conexión');
+            }
+        }
+
+        async function unblockIp(ip) {
+            if (!confirm(`¿Está seguro de que desea desbloquear la IP ${ip}?`)) return;
+
+            try {
+                const res = await fetch(`/cpanel/api/waf/ip/${encodeURIComponent(ip)}/unblock`, {
+                    method: 'POST',
+                    headers: getHeaders()
+                });
+
+                if (res.ok) {
+                    loadWafStatus();
+                } else {
+                    alert('Error al desbloquear IP');
+                }
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        function exportViolations() {
+            const headers = ['Timestamp', 'Rule ID', 'Type', 'Severity', 'Client IP', 'Path', 'Matched Value'];
+            const rows = violations.map(v => [
+                new Date(v.timestamp).toISOString(),
+                v.ruleId,
+                v.type,
+                v.severity,
+                v.clientIp,
+                v.requestPath || '',
+                v.matchedValue || ''
+            ]);
+
+            const csv = [headers, ...rows].map(row => row.join(',')).join('\n');
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `waf-violations-${new Date().toISOString().split('T')[0]}.csv`;
+            a.click();
+        }
+
+        function formatNumber(num) {
+            if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+            if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
+            return num.toString();
+        }
+
+        function formatUptime(seconds) {
+            const d = Math.floor(seconds / 86400);
+            const h = Math.floor((seconds % 86400) / 3600);
+            const m = Math.floor((seconds % 3600) / 60);
+            if (d > 0) return `${d}d ${h}h`;
+            if (h > 0) return `${h}h ${m}m`;
+            return `${m}m`;
+        }
+
+        function connectSSE() {
+            const token = localStorage.getItem('cpanel_token');
+            eventSource = new EventSource(`/cpanel/api/events/stream?token=${encodeURIComponent(token)}`);
+
+            eventSource.addEventListener('waf_violation', (e) => {
+                const data = JSON.parse(e.data);
+                addViolation(data);
+            });
+
+            eventSource.addEventListener('waf_blocked', (e) => {
+                const data = JSON.parse(e.data);
+                addBlockedIp(data);
+            });
+
+            eventSource.onerror = () => {
+                console.log('SSE connection lost, reconnecting...');
+            };
+        }
+
+        function addViolation(data) {
+            const violation = {
+                timestamp: data.timestamp || new Date().toISOString(),
+                ruleId: data.ruleId || data.type || 'unknown',
+                type: data.eventType || data.type || 'waf',
+                severity: data.severity || 'Medium',
+                clientIp: data.clientIp || data.metadata?.ip || '-',
+                requestPath: data.path || data.metadata?.path || '-',
+                matchedValue: data.matchedValue || data.metadata?.matchedValue || '-'
+            };
+
+            violations.unshift(violation);
+            if (violations.length > 100) {
+                violations.pop();
+            }
+
+            renderViolations();
+
+            const totalEl = document.getElementById('violationsDetected');
+            if (totalEl) {
+                const current = parseInt(totalEl.textContent.replace(/[^0-9]/g, '')) || 0;
+                totalEl.textContent = formatNumber(current + 1);
+            }
+        }
+
+        function addBlockedIp(data) {
+            const blockedEl = document.getElementById('blockedRequests');
+            if (blockedEl) {
+                const current = parseInt(blockedEl.textContent.replace(/[^0-9]/g, '')) || 0;
+                blockedEl.textContent = formatNumber(current + 1);
+            }
+
+            renderBlockedIps();
+        }
+
+        function logout() {
+            if (eventSource) {
+                eventSource.close();
+            }
+            localStorage.removeItem('cpanel_token');
+            localStorage.removeItem('cpanel_user');
+            window.location.href = '/cpanel/index.html';
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            if (checkAuth()) {
+                loadWafStatus();
+                loadRules();
+                loadViolations();
+                connectSSE();
+            }
+        });
+    </script>
+</body>
+</html>

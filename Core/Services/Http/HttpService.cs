@@ -1,10 +1,13 @@
 ﻿using FastApi_NetCore.Core.Configuration;
 using FastApi_NetCore.Core.Interfaces;
+using FastApi_NetCore.Core.Interfaces.Streaming;
+using FastApi_NetCore.Core.Streaming;
 using FastApi_NetCore.Features.Authentication;
 using FastApi_NetCore.Features.Middleware;
 using FastApi_NetCore.Features.Security;
 using FastApi_NetCore.Features.RequestProcessing;
 using FastApi_NetCore.Core.Utils;
+using FastApi_NetCore.Core.Utils.Pooling;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -35,9 +38,8 @@ namespace FastApi_NetCore.Core.Services.Http
             private readonly IRateLimitService _rateLimitService;
             private readonly LoadBalancedPartitionedRequestProcessor _requestProcessor;
             private readonly ResourceManager _resourceManager;
-            private readonly StringBuilderPool _stringBuilderPool;
-            private readonly MemoryStreamPool _memoryStreamPool;
             private readonly FastApi_NetCore.Core.Diagnostics.HttpConnectionAnalyzer _httpAnalyzer;
+            private readonly IServiceProvider _serviceProvider;
             private CancellationTokenSource? _acceptLoopCts;
             private Task? _acceptLoop;
 
@@ -58,6 +60,7 @@ namespace FastApi_NetCore.Core.Services.Http
                 _apiKeyService = apiKeyService;
                 _rateLimitService = rateLimitService;
                 _requestProcessor = requestProcessor;
+                _serviceProvider = serviceProvider;
                 
                 _logger.LogInformation("[HTTP-CONSTRUCTOR] Starting HttpTunnelService constructor...");
                 
@@ -66,8 +69,6 @@ namespace FastApi_NetCore.Core.Services.Http
                     logInfo: msg => _logger.LogInformation(msg),
                     logWarning: msg => _logger.LogWarning(msg),
                     logDebug: msg => _logger.LogDebug(msg));
-                _stringBuilderPool = new StringBuilderPool(maxSize: 50, _logger);
-                _memoryStreamPool = new MemoryStreamPool(maxSize: 20, _logger);
                 _httpAnalyzer = new FastApi_NetCore.Core.Diagnostics.HttpConnectionAnalyzer(_logger);
                 
                 // Registrar el HttpListener como recurso gestionado
@@ -109,11 +110,50 @@ namespace FastApi_NetCore.Core.Services.Http
                 _middlewarePipeline.Use(new ReconnaissanceDetectionMiddleware());
                 _middlewarePipeline.Use(new ResourceProtectionMiddleware());
                 _middlewarePipeline.Use(new ServerFingerprintingMiddleware());
-                
+
+                // WAF - Web Application Firewall (centralizado)
+                var wafMiddleware = _serviceProvider.GetService<FastApi_NetCore.Core.Security.WAF.Middleware.WafReportingMiddleware>();
+                if (wafMiddleware != null)
+                {
+                    _middlewarePipeline.Use(wafMiddleware);
+                    _logger.LogInformation("[HTTP-CONSTRUCTOR] WafReportingMiddleware added to pipeline");
+                }
+
+                // Streaming - WebSocket & SSE (antes de auth para permitir upgrade sin auth completa)
+                var wsMiddleware = _serviceProvider.GetService<WebSocketUpgradeMiddleware>();
+                if (wsMiddleware != null)
+                {
+                    _middlewarePipeline.Use(wsMiddleware);
+                    _logger.LogInformation("[HTTP-CONSTRUCTOR] WebSocketUpgradeMiddleware added to pipeline");
+                }
+
+                var sseMiddleware = _serviceProvider.GetService<StreamingConnectionMiddleware>();
+                if (sseMiddleware != null)
+                {
+                    _middlewarePipeline.Use(sseMiddleware);
+                    _logger.LogInformation("[HTTP-CONSTRUCTOR] StreamingConnectionMiddleware added to pipeline");
+                }
+
+                // Multi-Tenant: Resolver tenant antes de cualquier procesamiento
+                var tenantMiddleware = _serviceProvider.GetService<FastApi_NetCore.Features.Tenants.Middleware.TenantMiddleware>();
+                if (tenantMiddleware != null)
+                {
+                    _middlewarePipeline.Use(tenantMiddleware);
+                    _logger.LogInformation("[HTTP-CONSTRUCTOR] TenantMiddleware added to pipeline");
+                }
+
                 // Segundo: Request Tracing para rastrear todas las solicitudes
                 if (config.EnableRequestTracing)
                 {
-                    _middlewarePipeline.Use(new RequestTracingMiddleware(serverConfig, logger));
+                    var tracingMiddleware = _serviceProvider.GetService<RequestTracingMiddleware>();
+                    if (tracingMiddleware != null)
+                    {
+                        _middlewarePipeline.Use(tracingMiddleware);
+                    }
+                    else
+                    {
+                        _logger.LogWarning("[HTTP] RequestTracingMiddleware not available from DI, skipping");
+                    }
                 }
                 
                 _middlewarePipeline.Use(new ConcurrencyThrottleMiddleware(serverConfig, logger));
@@ -378,10 +418,6 @@ namespace FastApi_NetCore.Core.Services.Http
                 {
                     _logger.LogWarning($"[HTTP-SERVICE] Error disposing middleware pipeline: {ex.Message}");
                 }
-                
-                // Limpiar pools de objetos
-                _stringBuilderPool?.Dispose();
-                _memoryStreamPool?.Dispose();
                 
                 // Limpiar recursos específicos
                 try 

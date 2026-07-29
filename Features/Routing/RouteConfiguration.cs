@@ -5,7 +5,7 @@ using FastApi_NetCore.Core.Validation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System.Reflection;
- 
+
 
 namespace FastApi_NetCore.Features.Routing
 {
@@ -15,20 +15,41 @@ namespace FastApi_NetCore.Features.Routing
         {
             services.AddSingleton<IHttpRouter, HttpRouter>();
 
-            var handlerTypes = AppDomain.CurrentDomain.GetAssemblies()
-                .SelectMany(a => a.GetTypes())
-                .Where(t => t.IsClass && !t.IsAbstract)
-                .Where(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-                             .Any(m => m.GetCustomAttribute<RouteConfigurationAttribute>() != null));
+            var handlerTypes = FindAllHandlerTypes();
 
             foreach (var handlerType in handlerTypes)
                 services.AddSingleton(handlerType);
 
             // Add policy conflict validator
             services.AddSingleton<PolicyConflictValidator>();
-            
+
             services.AddHostedService<RouteRegistrationInitializer>();
             return services;
+        }
+
+        internal static IEnumerable<Type> FindAllHandlerTypes()
+        {
+            return AppDomain.CurrentDomain.GetAssemblies()
+                .SelectMany(a => a.GetTypes())
+                .Where(t => t.IsClass && !t.IsAbstract && IsHandlerType(t));
+        }
+
+        private static bool IsHandlerType(Type t)
+        {
+            // HTTP handlers have methods with RouteConfigurationAttribute
+            var hasRouteConfig = t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                                   .Any(m => m.GetCustomAttribute<RouteConfigurationAttribute>() != null);
+            if (hasRouteConfig) return true;
+
+            // WebSocket handlers have WebSocketAttribute
+            var hasWebSocket = t.GetCustomAttribute<WebSocketAttribute>() != null;
+            if (hasWebSocket) return true;
+
+            // SSE handlers have SseAttribute
+            var hasSse = t.GetCustomAttribute<SseAttribute>() != null;
+            if (hasSse) return true;
+
+            return false;
         }
     }
 
@@ -51,11 +72,7 @@ namespace FastApi_NetCore.Features.Routing
             var policyResolver = scope.ServiceProvider.GetRequiredService<HierarchicalPolicyResolver>();
             policyResolver.ApplyHierarchicalPolicies();
 
-            var handlerTypes = AppDomain.CurrentDomain.GetAssemblies()
-                .SelectMany(a => a.GetTypes())
-                .Where(t => t.IsClass && !t.IsAbstract)
-                .Where(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-                             .Any(m => m.GetCustomAttribute<RouteConfigurationAttribute>() != null));
+            var handlerTypes = RouteServiceCollectionExtensions.FindAllHandlerTypes();
 
             foreach (var handlerType in handlerTypes)
             {
@@ -63,6 +80,7 @@ namespace FastApi_NetCore.Features.Routing
                 if (_router is HttpRouter httpRouter)
                 {
                     httpRouter.AutoRegisterRoutes(instance);
+                    httpRouter.AutoRegisterStreamingRoutes(instance);
                 }
             }
             return Task.CompletedTask;

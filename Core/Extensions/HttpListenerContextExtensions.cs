@@ -16,6 +16,7 @@ namespace FastApi_NetCore.Core.Extensions
     {
         private static readonly ConditionalWeakTable<HttpListenerContext, Dictionary<string, object>> ContextItems =
             new ConditionalWeakTable<HttpListenerContext, Dictionary<string, object>>();
+        private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
         public static Dictionary<string, object> GetItems(this HttpListenerContext context)
         {
@@ -199,10 +200,7 @@ namespace FastApi_NetCore.Core.Extensions
                     
                     if (!string.IsNullOrEmpty(body))
                     {
-                        return JsonSerializer.Deserialize<T>(body, new JsonSerializerOptions
-                        {
-                            PropertyNameCaseInsensitive = true
-                        });
+                        return JsonSerializer.Deserialize<T>(body, JsonOptions);
                     }
                 }
                 return null;

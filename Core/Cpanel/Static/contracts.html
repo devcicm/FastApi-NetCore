@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPanel - Contratos</title>
+    <link rel="stylesheet" href="/cpanel/css/cpanel.css">
+</head>
+<body>
+    <nav class="nav">
+        <div class="container nav-content">
+            <a href="/cpanel/dashboard.html" class="nav-brand">⚙️ CPanel</a>
+            <ul class="nav-links">
+                <li><a href="/cpanel/dashboard.html">Dashboard</a></li>
+                <li><a href="/cpanel/tenants.html">Tenants</a></li>
+                <li><a href="/cpanel/contracts.html" class="active">Contratos</a></li>
+                <li><a href="/cpanel/waf.html">WAF</a></li>
+                <li><a href="/cpanel/settings.html">Settings</a></li>
+                <li><a href="/cpanel/events.html">Events</a></li>
+            </ul>
+            <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <main class="main">
+        <div class="container">
+            <div class="page-header flex-between">
+                <div>
+                    <h1 class="page-title">Gestión de Contratos</h1>
+                    <p class="page-subtitle">Administrar contratos y suscripciones</p>
+                </div>
+                <button class="btn btn-primary" onclick="showCreateModal()">
+                    + Crear Contrato
+                </button>
+            </div>
+
+            <div class="grid grid-4 mb-3">
+                <div class="metric-card">
+                    <div class="metric-value" id="totalContracts">0</div>
+                    <div class="metric-label">Total Contratos</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value text-success" id="activeContracts">0</div>
+                    <div class="metric-label">Activos</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value text-warning" id="pendingContracts">0</div>
+                    <div class="metric-label">Pendientes</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-value text-danger" id="expiredContracts">0</div>
+                    <div class="metric-label">Expirados</div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <input type="text" id="searchInput" class="form-input" 
+                           placeholder="Buscar contratos..." style="max-width: 300px;" oninput="filterContracts()">
+                    <select id="statusFilter" class="form-select" style="max-width: 150px;" onchange="filterContracts()">
+                        <option value="">Todos</option>
+                        <option value="Active">Activos</option>
+                        <option value="Pending">Pendientes</option>
+                        <option value="Expired">Expirados</option>
+                        <option value="Cancelled">Cancelados</option>
+                    </select>
+                    <select id="typeFilter" class="form-select" style="max-width: 150px;" onchange="filterContracts()">
+                        <option value="">Todos los tipos</option>
+                        <option value="Personal">Personal</option>
+                        <option value="Enterprise">Enterprise</option>
+                        <option value="Subscription">Subscription</option>
+                        <option value="Resource">Resource</option>
+                    </select>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Título</th>
+                                <th>Tenant</th>
+                                <th>Tipo</th>
+                                <th>Estado</th>
+                                <th>Uso</th>
+                                <th>Expira</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="contractsTableBody">
+                            <tr>
+                                <td colspan="7" class="text-center">Cargando...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div id="modalContainer"></div>
+
+    <footer class="footer">
+        <div class="container">
+            <p>CPanel v1.0.0</p>
+        </div>
+    </footer>
+
+    <script>
+        let contracts = [];
+        let tenants = [];
+
+        function checkAuth() {
+            const token = localStorage.getItem('cpanel_token');
+            if (!token) {
+                window.location.href = '/cpanel/index.html';
+                return null;
+            }
+            return token;
+        }
+
+        function getHeaders() {
+            return {
+                'Authorization': `Bearer ${localStorage.getItem('cpanel_token')}`,
+                'Content-Type': 'application/json'
+            };
+        }
+
+        async function loadContracts() {
+            try {
+                const res = await fetch('/cpanel/api/contracts', { headers: getHeaders() });
+                if (res.ok) {
+                    contracts = await res.json();
+                    renderContracts();
+                    updateStats();
+                }
+            } catch (error) {
+                console.error('Error loading contracts:', error);
+            }
+        }
+
+        async function loadTenants() {
+            try {
+                const res = await fetch('/cpanel/api/tenants', { headers: getHeaders() });
+                if (res.ok) {
+                    tenants = await res.json();
+                }
+            } catch (error) {
+                console.error('Error loading tenants:', error);
+            }
+        }
+
+        function renderContracts() {
+            const tbody = document.getElementById('contractsTableBody');
+            const search = document.getElementById('searchInput').value.toLowerCase();
+            const statusFilter = document.getElementById('statusFilter').value;
+            const typeFilter = document.getElementById('typeFilter').value;
+
+            let filtered = contracts.filter(c => {
+                const matchSearch = c.title.toLowerCase().includes(search) ||
+                                   (c.tenantName || '').toLowerCase().includes(search);
+                const matchStatus = !statusFilter || c.status === statusFilter;
+                const matchType = !typeFilter || c.type === typeFilter;
+                return matchSearch && matchStatus && matchType;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">No hay contratos</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(contract => {
+                const usagePercent = contract.maxUsage 
+                    ? ((contract.currentUsage / contract.maxUsage) * 100).toFixed(1) 
+                    : 0;
+                const isExpiringSoon = contract.expirationDate && 
+                    new Date(contract.expirationDate) < new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+                return `
+                    <tr>
+                        <td><strong>${contract.title}</strong></td>
+                        <td>${contract.tenantName || contract.tenantId || 'N/A'}</td>
+                        <td><span class="status-badge">${contract.type}</span></td>
+                        <td>
+                            <span class="status-badge status-${getStatusClass(contract.status)}">
+                                ${contract.status}
+                            </span>
+                        </td>
+                        <td>
+                            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                <div style="flex: 1; background: var(--bg-tertiary); border-radius: 4px; height: 8px;">
+                                    <div style="width: ${usagePercent}%; background: ${getUsageColor(usagePercent)}; height: 100%; border-radius: 4px;"></div>
+                                </div>
+                                <span style="font-size: 0.75rem;">${usagePercent}%</span>
+                            </div>
+                        </td>
+                        <td class="${isExpiringSoon ? 'text-warning' : ''}">
+                            ${contract.expirationDate 
+                                ? new Date(contract.expirationDate).toLocaleDateString()
+                                : 'N/A'}
+                            ${isExpiringSoon ? ' ⚠️' : ''}
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-secondary" onclick="viewContract('${contract.id}')">Ver</button>
+                            <button class="btn btn-sm btn-primary" onclick="editContract('${contract.id}')">Editar</button>
+                            ${contract.status === 'Active' 
+                                ? `<button class="btn btn-sm btn-warning" onclick="cancelContract('${contract.id}')">Cancelar</button>`
+                                : ''}
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function updateStats() {
+            document.getElementById('totalContracts').textContent = contracts.length;
+            document.getElementById('activeContracts').textContent = contracts.filter(c => c.status === 'Active').length;
+            document.getElementById('pendingContracts').textContent = contracts.filter(c => c.status === 'Pending').length;
+            document.getElementById('expiredContracts').textContent = contracts.filter(c => c.status === 'Expired').length;
+        }
+
+        function getStatusClass(status) {
+            const classes = {
+                'Active': 'healthy',
+                'Pending': 'degraded',
+                'Expired': 'danger',
+                'Cancelled': 'danger'
+            };
+            return classes[status] || 'degraded';
+        }
+
+        function getUsageColor(percent) {
+            if (percent >= 90) return 'var(--danger)';
+            if (percent >= 75) return 'var(--warning)';
+            return 'var(--success)';
+        }
+
+        function filterContracts() {
+            renderContracts();
+        }
+
+        function showCreateModal() {
+            const tenantOptions = tenants.map(t => 
+                `<option value="${t.id}">${t.name}</option>`
+            ).join('');
+
+            const modal = `
+                <div class="modal-overlay" onclick="closeModal()">
+                    <div class="modal" onclick="event.stopPropagation()">
+                        <div class="modal-header">
+                            <h2>Crear Nuevo Contrato</h2>
+                            <button onclick="closeModal()">&times;</button>
+                        </div>
+                        <form id="createContractForm" onsubmit="createContract(event)">
+                            <div class="form-group">
+                                <label class="form-label">Tenant *</label>
+                                <select name="tenantId" class="form-select" required>
+                                    <option value="">Seleccionar tenant...</option>
+                                    ${tenantOptions}
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Título *</label>
+                                <input type="text" name="title" class="form-input" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Tipo *</label>
+                                <select name="type" class="form-select" required>
+                                    <option value="Personal">Personal</option>
+                                    <option value="Enterprise">Enterprise</option>
+                                    <option value="Subscription">Subscription</option>
+                                    <option value="Resource">Resource</option>
+                                </select>
+                            </div>
+                            <div class="grid grid-2">
+                                <div class="form-group">
+                                    <label class="form-label">Fecha de Inicio *</label>
+                                    <input type="date" name="effectiveDate" class="form-input" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Fecha de Expiración *</label>
+                                    <input type="date" name="expirationDate" class="form-input" required>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Límite de Uso (requests, 0 = ilimitado)</label>
+                                <input type="number" name="maxUsage" class="form-input" value="0">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Rate Limit (req/min)</label>
+                                <input type="number" name="rateLimit" class="form-input" value="1000">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Descripción</label>
+                                <textarea name="description" class="form-input" rows="3"></textarea>
+                            </div>
+                            <div class="flex gap-2 mt-3">
+                                <button type="submit" class="btn btn-primary">Crear Contrato</button>
+                                <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancelar</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.getElementById('modalContainer').innerHTML = modal;
+        }
+
+        async function createContract(event) {
+            event.preventDefault();
+            const form = event.target;
+            const formData = new FormData(form);
+
+            const data = {
+                tenantId: formData.get('tenantId'),
+                title: formData.get('title'),
+                type: formData.get('type'),
+                effectiveDate: formData.get('effectiveDate'),
+                expirationDate: formData.get('expirationDate'),
+                maxUsage: parseInt(formData.get('maxUsage')) || 0,
+                rateLimit: parseInt(formData.get('rateLimit')) || 1000,
+                description: formData.get('description'),
+                terms: {
+                    rateLimit: parseInt(formData.get('rateLimit')) || 1000,
+                    requestsLimit: parseInt(formData.get('maxUsage')) || 0
+                }
+            };
+
+            try {
+                const res = await fetch('/cpanel/api/contracts', {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify(data)
+                });
+
+                if (res.ok) {
+                    closeModal();
+                    loadContracts();
+                } else {
+                    const error = await res.json();
+                    alert('Error: ' + (error.message || 'Error al crear contrato'));
+                }
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        function viewContract(id) {
+            window.location.href = `/cpanel/contract-detail.html?id=${id}`;
+        }
+
+        function editContract(id) {
+            const contract = contracts.find(c => c.id === id);
+            if (!contract) return;
+
+            const modal = `
+                <div class="modal-overlay" onclick="closeModal()">
+                    <div class="modal" onclick="event.stopPropagation()">
+                        <div class="modal-header">
+                            <h2>Editar Contrato</h2>
+                            <button onclick="closeModal()">&times;</button>
+                        </div>
+                        <form id="editContractForm" onsubmit="updateContract(event, '${id}')">
+                            <div class="form-group">
+                                <label class="form-label">Título</label>
+                                <input type="text" name="title" class="form-input" value="${contract.title}" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Estado</label>
+                                <select name="status" class="form-select">
+                                    <option value="Pending" ${contract.status === 'Pending' ? 'selected' : ''}>Pending</option>
+                                    <option value="Active" ${contract.status === 'Active' ? 'selected' : ''}>Active</option>
+                                    <option value="Cancelled" ${contract.status === 'Cancelled' ? 'selected' : ''}>Cancelled</option>
+                                </select>
+                            </div>
+                            <div class="grid grid-2">
+                                <div class="form-group">
+                                    <label class="form-label">Fecha de Inicio</label>
+                                    <input type="date" name="effectiveDate" class="form-input" value="${contract.effectiveDate?.split('T')[0] || ''}">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Fecha de Expiración</label>
+                                    <input type="date" name="expirationDate" class="form-input" value="${contract.expirationDate?.split('T')[0] || ''}">
+                                </div>
+                            </div>
+                            <div class="flex gap-2 mt-3">
+                                <button type="submit" class="btn btn-primary">Guardar Cambios</button>
+                                <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancelar</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.getElementById('modalContainer').innerHTML = modal;
+        }
+
+        async function updateContract(event, id) {
+            event.preventDefault();
+            const form = event.target;
+            const formData = new FormData(form);
+
+            const data = {
+                title: formData.get('title'),
+                status: formData.get('status'),
+                effectiveDate: formData.get('effectiveDate'),
+                expirationDate: formData.get('expirationDate')
+            };
+
+            try {
+                const res = await fetch(`/cpanel/api/contracts/${id}`, {
+                    method: 'PUT',
+                    headers: getHeaders(),
+                    body: JSON.stringify(data)
+                });
+
+                if (res.ok) {
+                    closeModal();
+                    loadContracts();
+                } else {
+                    alert('Error al actualizar contrato');
+                }
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        async function cancelContract(id) {
+            if (!confirm('¿Está seguro de que desea cancelar este contrato?')) return;
+
+            try {
+                const res = await fetch(`/cpanel/api/contracts/${id}/cancel`, {
+                    method: 'POST',
+                    headers: getHeaders()
+                });
+
+                if (res.ok) loadContracts();
+                else alert('Error al cancelar contrato');
+            } catch (error) {
+                alert('Error de conexión');
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('modalContainer').innerHTML = '';
+        }
+
+        function logout() {
+            localStorage.removeItem('cpanel_token');
+            localStorage.removeItem('cpanel_user');
+            window.location.href = '/cpanel/index.html';
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            if (checkAuth()) {
+                loadContracts();
+                loadTenants();
+            }
+        });
+    </script>
+
+    <style>
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        .modal {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: var(--border-radius);
+            padding: 2rem;
+            max-width: 600px;
+            width: 100%;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+        .modal-header button {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 1.5rem;
+            cursor: pointer;
+        }
+    </style>
+</body>
+</html>

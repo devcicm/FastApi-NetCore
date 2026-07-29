@@ -1,4 +1,5 @@
 using FastApi_NetCore.Core.Interfaces;
+using FastApi_NetCore.Core.Utils.Pooling;
 using System;
 using System.IO;
 using System.Net;
@@ -145,9 +146,8 @@ namespace FastApi_NetCore.Core.Utils
         /// Copia datos entre streams de forma segura con pools
         /// </summary>
         public static async Task<long> SafeCopyStreamAsync(
-            Stream source, 
-            Stream destination, 
-            MemoryStreamPool memoryPool = null,
+            Stream source,
+            Stream destination,
             ILoggerService logger = null)
         {
             if (source == null || destination == null) return 0;
@@ -156,28 +156,9 @@ namespace FastApi_NetCore.Core.Utils
             try
             {
                 long totalBytes = 0;
-                byte[] buffer = new byte[8192]; // 8KB buffer
+                var buffer = BufferPool.Shared.Rent(8192);
 
-                // Si hay pool disponible, usar buffer del pool
-                PooledObjectWrapper<MemoryStream> pooledBuffer = null;
-                if (memoryPool != null)
-                {
-                    try
-                    {
-                        pooledBuffer = memoryPool.Get();
-                        if (pooledBuffer?.Object != null)
-                        {
-                            // Usar buffer más grande del pool si está disponible
-                            buffer = new byte[Math.Max(8192, (int)pooledBuffer.Object.Capacity)];
-                        }
-                    }
-                    catch
-                    {
-                        // Si falla el pool, usar buffer normal
-                    }
-                }
-
-                using (pooledBuffer) // Se devuelve automáticamente al pool
+                try
                 {
                     int bytesRead;
                     while ((bytesRead = await source.ReadAsync(buffer, 0, buffer.Length)) > 0)
@@ -187,6 +168,10 @@ namespace FastApi_NetCore.Core.Utils
                     }
 
                     await destination.FlushAsync();
+                }
+                finally
+                {
+                    BufferPool.Shared.Return(buffer);
                 }
 
                 logger?.LogDebug($"[SAFE-STREAM] Copied {totalBytes} bytes between streams");

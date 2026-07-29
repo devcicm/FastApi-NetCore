@@ -28,6 +28,11 @@ namespace FastApi_NetCore.Features.Security
                 TimeSpan.FromMinutes(CleanupIntervalMinutes));
         }
         
+        public void Dispose()
+        {
+            _cleanupTimer?.Dispose();
+        }
+        
         public async Task InvokeAsync(HttpListenerContext context, Func<Task> next)
         {
             var clientIp = GetClientIP(context);

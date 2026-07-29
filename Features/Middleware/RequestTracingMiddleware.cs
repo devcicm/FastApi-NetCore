@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FastApi_NetCore.Core.Interfaces;
+using FastApi_NetCore.Core.Interfaces.Observability;
 
 namespace FastApi_NetCore.Features.Middleware
 {
@@ -15,14 +16,29 @@ namespace FastApi_NetCore.Features.Middleware
     {
         private readonly ServerConfig _serverConfig;
         private readonly ILoggerService _logger;
+        private readonly ICorrelationIdAccessor _correlationIdAccessor;
+        private readonly ITracer _tracer;
         private readonly ConcurrentDictionary<string, RequestTrace> _activeRequests;
         private readonly Timer _cleanupTimer;
         private static readonly ThreadLocal<string> _currentTraceId = new ThreadLocal<string>();
+        private static readonly RandomNumberGenerator _rng = RandomNumberGenerator.Create();
+        private static readonly HashSet<string> ImportantHeaders = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Authorization", "X-API-Key", "X-Forwarded-For", "X-Real-IP",
+            "Accept", "Accept-Language", "Accept-Encoding", "Content-Type",
+            "Origin", "Referer", "User-Agent", "X-Requested-With"
+        };
 
-        public RequestTracingMiddleware(IOptions<ServerConfig> serverConfig, ILoggerService logger)
+        public RequestTracingMiddleware(
+            IOptions<ServerConfig> serverConfig,
+            ILoggerService logger,
+            ICorrelationIdAccessor correlationIdAccessor,
+            ITracer tracer)
         {
             _serverConfig = serverConfig.Value;
             _logger = logger;
+            _correlationIdAccessor = correlationIdAccessor;
+            _tracer = tracer;
             _activeRequests = new ConcurrentDictionary<string, RequestTrace>();
             
             // Limpiar trazas completadas cada 5 minutos
@@ -38,9 +54,11 @@ namespace FastApi_NetCore.Features.Middleware
             }
 
             var traceId = GenerateTraceId();
+            var correlationId = ExtractOrGenerateCorrelationId(context, traceId);
             var requestTrace = new RequestTrace
             {
                 TraceId = traceId,
+                CorrelationId = correlationId,
                 RequestStartTime = DateTime.UtcNow,
                 Stopwatch = Stopwatch.StartNew()
             };
@@ -48,11 +66,27 @@ namespace FastApi_NetCore.Features.Middleware
             // Establecer el trace ID en el contexto del hilo
             _currentTraceId.Value = traceId;
 
+                // Integrar con ICorrelationIdAccessor para propagación
+            _correlationIdAccessor.SetCorrelationId(correlationId);
+
+            // Iniciar trace con el tracer
+            var tags = new Dictionary<string, object>
+            {
+                ["http.method"] = context.Request.HttpMethod,
+                ["http.url"] = context.Request.Url?.AbsolutePath ?? "/",
+                ["http.client_ip"] = GetClientIP(context.Request)
+            };
+            using var operation = _tracer.StartTrace("HttpRequest", correlationId, tags);
+            operation.SetTag("http.method", context.Request.HttpMethod);
+            operation.SetTag("http.url", context.Request.Url?.AbsolutePath ?? "/");
+            operation.SetTag("http.client_ip", GetClientIP(context.Request));
+
             // Capturar información de la solicitud
             CaptureRequestInfo(context, requestTrace);
 
             // Agregar headers de tracing
             context.Response.Headers["X-Trace-Id"] = traceId;
+            context.Response.Headers["X-Correlation-Id"] = correlationId;
             context.Response.Headers["X-Request-Start"] = requestTrace.RequestStartTime.ToString("O");
 
             // Registrar la traza activa
@@ -71,6 +105,7 @@ namespace FastApi_NetCore.Features.Middleware
 
                 // Capturar información de respuesta exitosa
                 CaptureResponseInfo(context, requestTrace, true);
+                operation.SetTag("http.status_code", context.Response.StatusCode);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -78,6 +113,8 @@ namespace FastApi_NetCore.Features.Middleware
                 requestTrace.ErrorMessage = "Request cancelled/timeout";
                 CaptureResponseInfo(context, requestTrace, false);
                 LogSecurityEvent(requestTrace, "REQUEST_CANCELLED", "Request was cancelled or timed out");
+                operation.SetTag("error", true);
+                operation.SetTag("error.message", "Request cancelled/timeout");
                 throw;
             }
             catch (Exception ex)
@@ -88,6 +125,8 @@ namespace FastApi_NetCore.Features.Middleware
                 CaptureResponseInfo(context, requestTrace, false);
 
                 LogSecurityEvent(requestTrace, "REQUEST_ERROR", ex.Message);
+                operation.SetTag("error", true);
+                operation.SetTag("error.message", ex.Message);
                 throw;
             }
             finally
@@ -100,21 +139,38 @@ namespace FastApi_NetCore.Features.Middleware
 
                 // Limpiar del contexto del hilo
                 _currentTraceId.Value = null;
+                _correlationIdAccessor.Clear();
 
                 // Marcar como completada
                 requestTrace.IsCompleted = true;
             }
         }
 
+        private string ExtractOrGenerateCorrelationId(HttpListenerContext context, string traceId)
+        {
+            // Intentar extraer correlation ID del header
+            var incomingCorrelationId = context.Request.Headers["X-Correlation-Id"];
+            if (!string.IsNullOrEmpty(incomingCorrelationId))
+            {
+                return incomingCorrelationId;
+            }
+
+            // Intentar extraer del header de trace
+            var incomingTraceId = context.Request.Headers["X-Trace-Id"];
+            if (!string.IsNullOrEmpty(incomingTraceId))
+            {
+                return incomingTraceId;
+            }
+
+            // Generar uno nuevo basado en el trace ID
+            return $"corr_{traceId}";
+        }
+
         private string GenerateTraceId()
         {
-            // Generar un ID único y legible
             var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var randomBytes = new byte[8];
-            using (var rng = RandomNumberGenerator.Create())
-            {
-                rng.GetBytes(randomBytes);
-            }
+            _rng.GetBytes(randomBytes);
             var randomPart = Convert.ToBase64String(randomBytes).Replace("/", "").Replace("+", "").Substring(0, 8);
             return $"trace_{timestamp}_{randomPart}";
         }
@@ -271,14 +327,7 @@ namespace FastApi_NetCore.Features.Middleware
 
         private bool IsImportantHeader(string headerName)
         {
-            var importantHeaders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                "Authorization", "X-API-Key", "X-Forwarded-For", "X-Real-IP",
-                "Accept", "Accept-Language", "Accept-Encoding", "Content-Type",
-                "Origin", "Referer", "User-Agent", "X-Requested-With"
-            };
-
-            return importantHeaders.Contains(headerName);
+            return ImportantHeaders.Contains(headerName);
         }
 
         private async void CleanupCompletedTraces(object? state)
@@ -360,6 +409,7 @@ namespace FastApi_NetCore.Features.Middleware
     public class RequestTrace
     {
         public string TraceId { get; set; } = string.Empty;
+        public string CorrelationId { get; set; } = string.Empty;
         public DateTime RequestStartTime { get; set; }
         public DateTime RequestEndTime { get; set; }
         public TimeSpan Duration { get; set; }

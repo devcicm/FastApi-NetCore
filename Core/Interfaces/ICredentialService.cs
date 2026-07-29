@@ -85,6 +85,7 @@ namespace FastApi_NetCore.Core.Interfaces
         public string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public string UserId { get; set; } = string.Empty;
+        public string TenantId { get; set; } = string.Empty;
         public string[] Roles { get; set; } = Array.Empty<string>();
         public DateTime CreatedAt { get; set; }
         public DateTime? ExpiresAt { get; set; }

@@ -1,6 +1,7 @@
 ﻿using FastApi_NetCore.Core.Attributes;
 using FastApi_NetCore.Core.Extensions;
 using FastApi_NetCore.Core.Interfaces;
+using FastApi_NetCore.Core.Interfaces.Streaming;
 using FastApi_NetCore.Core.Utils;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -21,6 +22,7 @@ namespace FastApi_NetCore.Features.Routing
     {
         private readonly ConcurrentDictionary<(HttpMethodType, string), (Func<HttpListenerContext, Task> Handler, AuthorizeAttribute AuthorizeAttr, IpRangeAttribute IpRangeAttr)> _routes = new();
         private readonly ConcurrentDictionary<(HttpMethodType, string), (Func<HttpListenerContext, Task> Handler, AuthorizeAttribute AuthorizeAttr, IpRangeAttribute IpRangeAttr, string Pattern)> _parameterRoutes = new();
+        private readonly ConcurrentDictionary<string, (Type HandlerType, string Path, StreamingType StreamType, AuthorizeAttribute? AuthorizeAttr, StreamingOptionsAttribute? StreamingOptions)> _streamingRoutes = new();
         private readonly IOptions<ServerConfig> _serverConfig;
         private readonly ILoggerService _logger;
 
@@ -331,6 +333,43 @@ namespace FastApi_NetCore.Features.Routing
 
                 RegisterRoute(attr.Method, attr.Path, handler, finalAuthorizeAttr, finalIpRangeAttr, finalRateLimitAttr);
             }
+        }
+
+        internal void AutoRegisterStreamingRoutes(object instance)
+        {
+            var type = instance.GetType();
+
+            var wsAttr = type.GetCustomAttribute<WebSocketAttribute>();
+            if (wsAttr != null)
+            {
+                var normalizedPath = Normalize(wsAttr.Path);
+                var authorizeAttr = type.GetCustomAttribute<AuthorizeAttribute>();
+                var streamingOpts = type.GetCustomAttribute<StreamingOptionsAttribute>();
+                _streamingRoutes[normalizedPath] = (type, wsAttr.Path, StreamingType.WebSocket, authorizeAttr, streamingOpts);
+                _logger.LogInformation($"[ROUTER] Registered WebSocket endpoint: {wsAttr.Path} (Authorize: {(authorizeAttr != null ? authorizeAttr.Type.ToString() : "none")}, Options: {(streamingOpts != null ? "yes" : "no")})");
+            }
+
+            var sseAttr = type.GetCustomAttribute<SseAttribute>();
+            if (sseAttr != null)
+            {
+                var normalizedPath = Normalize(sseAttr.Path);
+                var authorizeAttr = type.GetCustomAttribute<AuthorizeAttribute>();
+                var streamingOpts = type.GetCustomAttribute<StreamingOptionsAttribute>();
+                _streamingRoutes[normalizedPath] = (type, sseAttr.Path, StreamingType.ServerSentEvents, authorizeAttr, streamingOpts);
+                _logger.LogInformation($"[ROUTER] Registered SSE endpoint: {sseAttr.Path} (Authorize: {(authorizeAttr != null ? authorizeAttr.Type.ToString() : "none")}, Options: {(streamingOpts != null ? "yes" : "no")})");
+            }
+        }
+
+        public bool TryGetStreamingRoute(string path, out (Type HandlerType, string Path, StreamingType StreamType, AuthorizeAttribute? AuthorizeAttr, StreamingOptionsAttribute? StreamingOptions)? route)
+        {
+            var normalizedPath = Normalize(path);
+            if (_streamingRoutes.TryGetValue(normalizedPath, out var found))
+            {
+                route = found;
+                return true;
+            }
+            route = null;
+            return false;
         }
 
         private async Task<bool> ValidateAuthorization(HttpListenerContext context, AuthorizeAttribute authorizeAttr, IpRangeAttribute ipRangeAttr)

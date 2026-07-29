@@ -8,10 +8,27 @@ Esta carpeta contiene todos los analizadores, generadores de código y tareas de
 Contiene analizadores de código que validan reglas específicas durante la compilación:
 
 - `GlobalPolicyAnalyzer.cs`: Analiza conflictos entre políticas globales (atributos a nivel de clase) y políticas específicas de métodos
-  - **FAPI001**: Conflicto de atributos [Authorize] 
+  - **FAPI001**: Conflicto de atributos [Authorize]
   - **FAPI002**: Conflicto de atributos [RateLimit]
   - **FAPI003**: Conflicto de atributos [IpRange]
   - **FAPI004**: Información sobre políticas globales aplicadas
+
+- `StreamingHandlerAnalyzer.cs`: Analiza reglas de handlers de streaming (WebSocket/SSE)
+  - **FAPI005**: WebSocket handler debe heredar de BaseStreamingHandler
+  - **FAPI006**: SSE handler debe heredar de BaseStreamingHandler
+  - **FAPI007**: No puede haber [WebSocket] y [Sse] en la misma clase
+  - **FAPI008**: [StreamingOptions] requiere [WebSocket] o [Sse]
+  - **FAPI009**: Path debe empezar con '/'
+  - **FAPI010**: Path no puede tener '//'
+  - **FAPI011**: Path no puede tener espacios
+  - **FAPI012**: Clase abstracta no puede tener atributos de streaming
+  - **FAPI013**: [RouteConfiguration] debe devolver Task
+  - **FAPI014**: [RouteConfiguration] debe tener 1 parámetro HttpListenerContext
+  - **FAPI015**: [RouteConfiguration] no puede ser static
+
+- `HandlerDiscoveryAnalyzer.cs`: Analiza descubrimiento de handlers y problemas de configuración
+  - **FAPI030**: Streaming handler no tiene métodos override
+  - **FAPI031**: Atributo de política pero sin rutas
 
 ### 📁 **SourceGenerators/**
 Contiene generadores de código que crean código durante la compilación:
@@ -32,7 +49,7 @@ Contiene tareas personalizadas de MSBuild:
 Scripts PowerShell para validación externa y análisis manual:
 
 - `Advanced-ValidateGlobalPolicies.ps1`: Validación completa con logging detallado y métricas
-- `ValidateGlobalPolicies.ps1`: Validación básica estándar 
+- `ValidateGlobalPolicies.ps1`: Validación básica estándar
 - `Debug-ValidateGlobalPolicies.ps1`: Modo debug con información detallada para troubleshooting
 - `Simple-ValidateGlobalPolicies.ps1`: Validación simple para casos específicos
 
@@ -61,21 +78,46 @@ Los analizadores se configuran automáticamente en el archivo `.csproj`:
 <!-- Advanced Global Policy Validation -->
 <Target Name="ValidateGlobalPolicies" BeforeTargets="Build">
     <Message Text="🔍 Running Advanced Global Policy Validation..." Importance="high" />
-    <Exec Command="powershell.exe -ExecutionPolicy Bypass -File &quot;Scripts\Advanced-ValidateGlobalPolicies.ps1&quot; -ProjectPath &quot;.&quot;" 
-          ContinueOnError="false" 
-          CustomErrorRegularExpression="^(FAPI\d{3}): (.*)$" 
+    <Exec Command="powershell.exe -ExecutionPolicy Bypass -File &quot;Scripts\Advanced-ValidateGlobalPolicies.ps1&quot; -ProjectPath &quot;.&quot;"
+          ContinueOnError="false"
+          CustomErrorRegularExpression="^(FAPI\d{3}): (.*)$"
           CustomWarningRegularExpression="^WARNING: (.*)$" />
 </Target>
 ```
 
 ## Códigos de Error
 
-| Código | Descripción | Categoría |
-|--------|-------------|-----------|
-| FAPI001 | Conflicto [Authorize] entre clase y método | Security |
-| FAPI002 | Conflicto [RateLimit] entre clase y método | Security |
-| FAPI003 | Conflicto [IpRange] entre clase y método | Security |
-| FAPI004 | Información de políticas globales | Information |
+### Políticas Globales (FAPI001-FAPI004)
+
+| Código | Descripción | Categoría | Severidad |
+|--------|-------------|-----------|-----------|
+| FAPI001 | Conflicto [Authorize] entre clase y método | Security | Error |
+| FAPI002 | Conflicto [RateLimit] entre clase y método | Security | Error |
+| FAPI003 | Conflicto [IpRange] entre clase y método | Security | Error |
+| FAPI004 | Información de políticas globales | Information | Info |
+
+### Streaming Handler Validation (FAPI005-FAPI015)
+
+| Código | Descripción | Categoría | Severidad |
+|--------|-------------|-----------|-----------|
+| FAPI005 | WebSocket handler debe heredar de BaseStreamingHandler | Streaming | Error |
+| FAPI006 | SSE handler debe heredar de BaseStreamingHandler | Streaming | Error |
+| FAPI007 | No puede haber [WebSocket] y [Sse] en la misma clase | Streaming | Error |
+| FAPI008 | [StreamingOptions] requiere [WebSocket] o [Sse] | Streaming | Warning |
+| FAPI009 | Path debe empezar con '/' | Routing | Error |
+| FAPI010 | Path no puede tener '//' | Routing | Error |
+| FAPI011 | Path no puede tener espacios | Routing | Error |
+| FAPI012 | Clase abstracta no puede tener atributos de streaming | Streaming | Warning |
+| FAPI013 | [RouteConfiguration] debe devolver Task | Routing | Error |
+| FAPI014 | [RouteConfiguration] debe tener 1 parámetro HttpListenerContext | Routing | Error |
+| FAPI015 | [RouteConfiguration] no puede ser static | Routing | Error |
+
+### Handler Discovery (FAPI030-FAPI031)
+
+| Código | Descripción | Categoría | Severidad |
+|--------|-------------|-----------|-----------|
+| FAPI030 | Streaming handler no tiene métodos override | Streaming | Warning |
+| FAPI031 | Atributo de política pero sin rutas | Security | Warning |
 
 ## Reglas de Políticas Globales
 

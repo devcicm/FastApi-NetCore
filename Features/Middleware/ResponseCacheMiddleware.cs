@@ -16,6 +16,11 @@ namespace FastApi_NetCore.Features.Middleware
         private readonly Timer _cleanupTimer;
         private readonly TimeSpan _defaultCacheDuration = TimeSpan.FromMinutes(5);
         private readonly HashSet<string> _cacheableEndpoints;
+        private static readonly HashSet<string> UncacheableHeaders = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Date", "Server", "Connection", "Transfer-Encoding", "Content-Length"
+        };
+        private static readonly SHA1 Sha1 = SHA1.Create();
 
         public ResponseCacheMiddleware(IOptions<ServerConfig> serverConfig, ILoggerService logger)
         {
@@ -23,7 +28,6 @@ namespace FastApi_NetCore.Features.Middleware
             _logger = logger;
             _cache = new ConcurrentDictionary<string, CachedResponse>();
             
-            // Endpoints que son seguros para cachear
             _cacheableEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "/health",
@@ -32,7 +36,6 @@ namespace FastApi_NetCore.Features.Middleware
                 "/system/status"
             };
 
-            // Limpiar caché expirado cada 2 minutos
             _cleanupTimer = new Timer(CleanExpiredCache, null, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(2));
         }
 
@@ -124,7 +127,6 @@ namespace FastApi_NetCore.Features.Middleware
                 keyBuilder.Append(request.Url.Query);
             }
 
-            // Incluir algunos headers relevantes en la clave
             var acceptHeader = request.Headers["Accept"];
             if (!string.IsNullOrEmpty(acceptHeader))
             {
@@ -134,9 +136,7 @@ namespace FastApi_NetCore.Features.Middleware
 
             var key = keyBuilder.ToString();
             
-            // Usar hash para claves más cortas
-            using var sha1 = SHA1.Create();
-            var hash = sha1.ComputeHash(Encoding.UTF8.GetBytes(key));
+            var hash = Sha1.ComputeHash(Encoding.UTF8.GetBytes(key));
             return Convert.ToBase64String(hash);
         }
 
@@ -171,12 +171,7 @@ namespace FastApi_NetCore.Features.Middleware
 
         private bool IsCacheableHeader(string headerName)
         {
-            var uncacheableHeaders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                "Date", "Server", "Connection", "Transfer-Encoding", "Content-Length"
-            };
-
-            return !uncacheableHeaders.Contains(headerName);
+            return !UncacheableHeaders.Contains(headerName);
         }
 
         private void CleanExpiredCache(object? state)

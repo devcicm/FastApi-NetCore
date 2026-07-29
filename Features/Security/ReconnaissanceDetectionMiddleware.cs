@@ -15,6 +15,10 @@ namespace FastApi_NetCore.Features.Security
     internal class ReconnaissanceDetectionMiddleware : IMiddleware
     {
         private static readonly ConcurrentDictionary<string, ReconData> _reconTracking = new();
+        private static readonly ConcurrentDictionary<string, DateTime> _lastAccess = new();
+        private static readonly Timer _cleanupTimer;
+        private static readonly int MaxTrackingEntries = 10000;
+        
         private static readonly string[] SuspiciousPaths = {
             "/admin", "/config", "/env", "/.env", "/backup", "/test", "/api/v", "/swagger",
             "/wp-admin", "/phpmyadmin", "/mysql", "/database", "/db", "/login", "/auth",
@@ -25,6 +29,44 @@ namespace FastApi_NetCore.Features.Security
             "scanner", "bot", "crawler", "spider", "scraper", "sqlmap", "nmap", "nikto",
             "dirb", "gobuster", "ffuf", "wfuzz", "burp", "owasp", "pentest"
         };
+        
+        static ReconnaissanceDetectionMiddleware()
+        {
+            _cleanupTimer = new Timer(CleanupOldTracking, null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
+        }
+        
+        private static void CleanupOldTracking(object? state)
+        {
+            try
+            {
+                var cutoff = DateTime.UtcNow.AddMinutes(-30);
+                var toRemove = _lastAccess.Where(kvp => kvp.Value < cutoff).Select(kvp => kvp.Key).ToList();
+                
+                foreach (var ip in toRemove)
+                {
+                    _lastAccess.TryRemove(ip, out _);
+                    _reconTracking.TryRemove(ip, out _);
+                }
+                
+                if (_reconTracking.Count > MaxTrackingEntries)
+                {
+                    var oldestToRemove = _lastAccess
+                        .OrderBy(kvp => kvp.Value)
+                        .Take(_reconTracking.Count - MaxTrackingEntries)
+                        .Select(kvp => kvp.Key)
+                        .ToList();
+                    
+                    foreach (var ip in oldestToRemove)
+                    {
+                        _lastAccess.TryRemove(ip, out _);
+                        _reconTracking.TryRemove(ip, out _);
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
         
         public async Task InvokeAsync(HttpListenerContext context, Func<Task> next)
         {
@@ -43,10 +85,11 @@ namespace FastApi_NetCore.Features.Security
             var reconData = GetOrCreateReconData(clientIp);
             
             // Detectar patrones sospechosos
+            // Skip User-Agent check for WebSocket upgrades - many WS clients don't send UA
             bool suspicious = 
                 IsPathScanning(reconData, path) ||
                 IsMethodScanning(reconData, method) ||
-                IsUserAgentSuspicious(userAgent) ||
+                (!context.Request.IsWebSocketRequest && IsUserAgentSuspicious(userAgent)) ||
                 IsHeaderProbing(context.Request.Headers) ||
                 IsRapidScanning(reconData);
             
@@ -69,7 +112,9 @@ namespace FastApi_NetCore.Features.Security
         
         private static ReconData GetOrCreateReconData(string clientIp)
         {
-            return _reconTracking.GetOrAdd(clientIp, _ => new ReconData());
+            var data = _reconTracking.GetOrAdd(clientIp, _ => new ReconData());
+            _lastAccess[clientIp] = DateTime.UtcNow;
+            return data;
         }
         
         private static bool IsPathScanning(ReconData reconData, string path)
@@ -144,6 +189,9 @@ namespace FastApi_NetCore.Features.Security
     /// </summary>
     internal class ReconData
     {
+        private static readonly int MaxRequestTimes = 100;
+        private static readonly int MaxAccessedPaths = 50;
+        
         public int SuspiciousPathCount { get; set; }
         public int OptionsCount { get; set; }
         public int UnusualMethodCount { get; set; }
@@ -156,9 +204,16 @@ namespace FastApi_NetCore.Features.Security
             RequestTimes.Add(DateTime.UtcNow);
             AccessedPaths.Add(path);
             
-            // Limpiar requests antiguos
-            var cutoff = DateTime.UtcNow.AddMinutes(-5);
-            RequestTimes.RemoveAll(time => time < cutoff);
+            if (RequestTimes.Count > MaxRequestTimes)
+            {
+                var cutoff = DateTime.UtcNow.AddMinutes(-5);
+                RequestTimes.RemoveAll(time => time < cutoff);
+            }
+            
+            if (AccessedPaths.Count > MaxAccessedPaths)
+            {
+                AccessedPaths.Clear();
+            }
         }
         
         internal void RecordMethod(string method)
