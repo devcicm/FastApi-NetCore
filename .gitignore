@@ -368,4 +368,5 @@ FodyWeavers.xsd
 # Documentation folder
 Documentation/
 
-Models/
+# Windows reserved filename
+NUL
