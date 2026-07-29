@@ -373,3 +373,7 @@ Documentation/
 
 # Windows reserved filenames
 NUL
+
+# Excluded from versioning (incomplete/incompatible features)
+Integrations/Redis/
+Schema.sql
