@@ -3,7 +3,7 @@
 ## Resumen
 El archivo `appsettings.json` es el archivo de configuración centralizado del servidor FastApi NetCore. Controla todos los aspectos del servidor: red, seguridad, autenticación, streaming, multi-tenant, y perfiles de rendimiento.
 
-> **⚠️ Nota sobre Features Experimentales**: Este es un proyecto educacional. Algunas features marcadas como "Experimental" pueden no estar completamente implementadas. Véanse las secciones 7, 8, 9, 10, y 14.
+> **📌 Nota sobre Features Opcionales**: La sección 14 (Redis) está deshabilitada por defecto (`Enabled: false`). Habilítala solo si tienes un servidor Redis disponible. Redis es opcional para distribuir el streaming entre múltiples instancias.
 
 **Ubicación del archivo:**
 - **Proyecto raíz:** `appsettings.json`
@@ -222,12 +222,10 @@ Configuración centralizada de tokens JWT, refresh tokens, API keys y seguridad 
 
 ---
 
-## 7. 📦 **PartitioningConfig** - Particionamiento de Requests (Experimental)
-
-> **⚠️ Experimental**: Esta feature puede no estar completamente implementada.
+## 7. 📦 **PartitioningConfig** - Particionamiento de Requests
 
 ### Propósito
-Sistema de particionamiento de alta concurrencia para distribuir requests entre threads/processores.
+Sistema de particionamiento de alta concurrencia para distribuir requests entre threads/processores con prioridades (High/Normal/Low) y session affinity.
 
 ### Campos
 
@@ -257,12 +255,10 @@ Sistema de particionamiento de alta concurrencia para distribuir requests entre 
 
 ---
 
-## 8. ⚖️ **LoadBalancingConfig** - Balanceo de Carga (Experimental)
-
-> **⚠️ Experimental**: Esta feature puede no estar completamente implementada.
+## 8. ⚖️ **LoadBalancingConfig** - Balanceo de Carga
 
 ### Propósito
-Estrategias de balanceo de carga cuando hay múltiples workers o endpoints de backend.
+Estrategias de balanceo de carga con circuit breaker y selección inteligente de workers (LeastBusy, RoundRobin, Weighted).
 
 ### Campos
 
@@ -296,12 +292,10 @@ Estrategias de balanceo de carga cuando hay múltiples workers o endpoints de ba
 
 ---
 
-## 9. 🚀 **ChannelsConfig** - Canales de Procesamiento (Experimental)
-
-> **⚠️ Experimental**: Esta feature puede no estar completamente implementada.
+## 9. 🚀 **ChannelsConfig** - Canales de Procesamiento
 
 ### Propósito
-Configuración de canales (`System.Threading.Channels`) para procesamiento asíncrono de alta velocidad.
+Configuración de canales (`System.Threading.Channels`) para procesamiento asíncrono de alta velocidad con backpressure y batch adaptativo.
 
 ### Campos
 
@@ -343,12 +337,10 @@ Configuración de canales (`System.Threading.Channels`) para procesamiento asín
 
 ---
 
-## 10. 🎛️ **PerformanceProfiles** - Perfiles de Rendimiento (Experimental)
-
-> **⚠️ Experimental**: Esta feature puede no estar completamente implementada.
+## 10. 🎛️ **PerformanceProfiles** - Perfiles de Rendimiento
 
 ### Propósito
-Perfiles de configuración preoptimizados para diferentes entornos de ejecución.
+Perfiles de configuración preoptimizados para diferentes entornos de ejecución (Development, Testing, Production, HighLoad).
 
 ### Perfiles Disponibles
 
@@ -525,9 +517,9 @@ Configuración de conexiones en tiempo real (WebSocket y Server-Sent Events).
 
 ---
 
-## 14. 🔴 **RedisConfig** - Cache Distribuido (Experimental)
+## 14. 🔴 **RedisConfig** - Cache Distribuido (Opcional)
 
-> **⚠️ Experimental**: Esta feature no está completamente implementada. Usar solo para experimentación.
+> **📌 Opcional**: Esta integración está deshabilitada por defecto. Habilítala solo si necesitas distribuir el streaming entre múltiples instancias usando Redis.
 
 ### Propósito
 Integración con Redis para streaming distribuido y caché entre instancias.

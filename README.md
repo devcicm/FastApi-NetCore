@@ -1,77 +1,106 @@
 # FastApi NetCore Framework
 
-**FastApi NetCore** es un proyecto **educacional** para aprender y experimentar con APIs HTTP en .NET 8 usando `HttpListener`. Diseñado para entender cómo funcionan los frameworks web internamente: middleware, autenticación, rate limiting y routing.
+**FastApi NetCore** es un framework de aplicaciones web de alto rendimiento construido sobre .NET 8, diseñado para crear APIs HTTP rápidas, seguras y escalables con facilidad y flexibilidad. Implementado sobre `HttpListener` con arquitectura modular, multi-tenant, panel de administración CPanel y soporte para WebSocket/SSE.
 
 [![.NET 8](https://img.shields.io/badge/.NET-8.0-purple.svg)](https://dotnet.microsoft.com/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)](#)
 [![Version](https://img.shields.io/badge/version-1.0.0-orange.svg)](#)
 
-## 🌟 Características Educacionales
+## 🌟 Características Principales
 
-### 🎓 Conceptos Implementados
-- **HttpListener** - HTTP server básico para entender cómo funcionan los servidores web
-- **Middleware Pipeline** - Cadena de procesamiento asíncrono (patrón similar a ASP.NET Core)
-- **Handler-based Routing** - Descubrimiento de endpoints por reflexión con atributos
-- **Policy Inheritance** - Políticas globales de clase heredadas automáticamente por métodos
-- **JWT Authentication** - Implementación básica de tokens stateless
-- **Rate Limiting** - Control de tráfico por IP y endpoint
-- **WebSocket & SSE** - Streaming bidireccional y unidireccional
-- **Roslyn Analyzers** - Validación estática de políticas en tiempo de compilación
+### 🚀 Alto Rendimiento
+- **HttpListener optimizado** con pooling de conexiones y manejo asíncrono
+- **Sistema de logging particionado** para máximo throughput
+- **Memory-mapped data management** para operaciones de datos eficientes
+- **Pooling de objetos** para reducir la presión del garbage collector
+- **Rate limiting inteligente** por IP y por endpoint
+- **3 motores HTTP intercambiables**: HttpListener, HttpSys (kernel), IOCP
+- **Hardware Performance Profiles** auto-detectados (Tiny, Standard, Performance, Production, Hyperscale)
 
-### 📚 Propósito
-- **Aprender**: Comprender la arquitectura interna de frameworks web
-- **Experimentar**: Modificar y probar conceptos en un entorno controlado
-- **Enseñar**: Usar como base para cursos de arquitectura de software
+### 🔐 Seguridad Avanzada
+- **Autenticación JWT** con rotación automática de tokens
+- **Autorización basada en roles** con políticas jerárquicas
+- **Rate limiting por IP y endpoint** con protección anti-DDoS
+- **API Key management** con scopes y expiración
+- **Validación de IP** con rangos personalizables
+- **WAF (Web Application Firewall)** integrado en CPanel
+- **Middleware de seguridad** con detección de ataques
+
+### 📊 Observabilidad Completa
+- **Distributed tracing** con TraceId/CorrelationId
+- **Health checks** avanzados con métricas detalladas
+- **Logging estructurado** con rotación por categoría (Security, Audit, Performance, Errors)
+- **Performance monitoring** en tiempo real con TrafficMetricsService
+- **Request tracing** completo con correlación de IDs
+- **Circuit Breaker** y métricas de resiliencia
+
+### ⚙️ Arquitectura Modular
+- **Dependency injection** integrado
+- **Middleware pipeline** personalizable
+- **Handler-based routing** con atributos declarativos
+- **Multi-tenant** con estrategias de identificación (API Key, Header, Subdomain)
+- **Particionamiento de requests** con prioridad (High/Normal/Low)
+- **Load balancing** entre workers con selección inteligente
+- **Canales asíncronos** (System.Threading.Channels) con backpressure
+- **CPanel de administración** con eventos real-time (Console, SSE, Webhook, Email)
+- **Plugin architecture** para extensibilidad
+- **Roslyn Analyzers** para validación de políticas en compile-time
 
 ## 📋 Índice
 
 * [🎯 Descripción General](#-descripción-general)
-* [✨ Propósito y Beneficios Educativos](#-propósito-y-beneficios-educativos)
+* [✨ Propósito y Beneficios](#-propósito-y-beneficios)
 * [🏗️ Arquitectura del Sistema](#️-arquitectura-del-sistema)
 * [🔐 Jerarquía de Autenticación](#-jerarquía-de-autenticación)
 * [⚙️ Configuración y Despliegue](#️-configuración-y-despliegue)
 * [🛡️ Políticas de Seguridad](#️-políticas-de-seguridad)
+* [🎛️ CPanel de Administración](#️-cpanel-de-administración)
 * [📡 Testing con Postman](#-testing-con-postman)
+* [🧪 Testing con Playwright/Stress](#-testing-con-playwrightstress)
 * [🔬 Ejemplos de Endpoints](#-ejemplos-de-endpoints)
-* [🚦 Rate Limiting](#-rate-limiting-y-performance)
+* [🚦 Rate Limiting y Performance](#-rate-limiting-y-performance)
 * [📊 Monitoreo y Observabilidad](#-monitoreo-y-observabilidad)
 * [🎨 Diagramas de Arquitectura](#-diagramas-de-arquitectura)
 
 ## 🎯 Descripción General
 
-**FastApi NetCore** es un proyecto educativo para aprender y experimentar con **APIs HTTP en .NET 8** usando HttpListener. Incluye conceptos de middleware, autenticación básica, rate limiting y logging. Útil para entender cómo funcionan los frameworks web internamente.
+**FastApi NetCore** es un framework HTTP de producción sobre .NET 8 construido con `HttpListener` y arquitectura modular. Diseñado para crear APIs escalables con multi-tenancy, panel de administración CPanel, balanceo de carga, particionamiento por prioridad, streaming WebSocket/SSE, y validación estática de políticas con Roslyn Analyzers. Combina carácter educativo (código claro y documentado) con calidad de producción (circuit breakers, resiliencia, métricas, stress tests).
 
-### 🔧 Características Implementadas
+### 🔧 Capacidades de Producción
 
-- 🛡️ **Sistema de Autenticación**: JWT, API Keys, validación IP básica
-- ⚡ **Pipeline de Middleware**: Procesamiento asíncrono de requests
-- 🔍 **Logging Básico**: Registro de requests y eventos del sistema
-- 🚦 **Rate Limiting**: Control básico de requests por minuto
-- 🌐 **Configuración JSON**: appsettings.json con modo Development/Production
-- 📊 **Validación Experimental**: Roslyn Analyzers para políticas
+- 🛡️ **Seguridad Completa**: JWT con refresh tokens, API Keys con scopes, WAF, validación IP con CIDR, validación de políticas jerárquicas
+- ⚡ **Alto Rendimiento**: 3 motores HTTP intercambiables (HttpListener, HttpSys, IOCP), 5 hardware profiles auto-detectados, pooling, particionamiento por prioridad
+- 🔍 **Observabilidad Avanzada**: Logging estructurado por categoría, distributed tracing, métricas en tiempo real, circuit breaker, health checks
+- 🚦 **Rate Limiting Inteligente**: Sliding window por IP/endpoint, burst control, perfiles por cliente, herencia de políticas
+- 🌐 **Multi-Tenant**: Estrategias por API Key, Header, Subdominio; configuración aislada por tenant
+- 🎛️ **CPanel de Administración**: WAF, eventos real-time (Console/SSE/Webhook/Email), gestión de WAF, tenants, contratos, status
+- 📊 **Validación Estática**: Roslyn Analyzers (FAPI001-FAPI041) validan políticas en compile-time
+- 🧪 **Testing Completo**: StressTestClient (10K+ RPS), Playwright E2E, validación de scripts PowerShell
 
 ---
 
-## ✨ Propósito y Beneficios Educativos
+## ✨ Propósito y Beneficios
+
+### 🏢 **Para Producción**
+- **🚀 Performance**: Pooling, partitioning, circuit breakers, multi-motor engine
+- **🔐 Seguridad**: JWT + API Keys + WAF + IP filtering con validación compile-time
+- **📈 Escalabilidad**: Multi-tenant, load balancing, canales asíncronos con backpressure
+- **🛡️ Resiliencia**: Circuit breaker, graceful shutdown, distributed tracing
+- **🔧 Mantenibilidad**: Roslyn Analyzers detectan errores en compile-time, no en runtime
 
 ### 📚 **Para Aprendizaje**
-- **📖 Comprensión de Frameworks**: Implementación desde cero usando HttpListener
-- **🔧 Patrones de Diseño**: Middleware pattern, dependency injection básica
-- **🛡️ Conceptos de Seguridad**: JWT, rate limiting, validación de entrada
-- **⚡ Manejo de Concurrencia**: Operaciones asíncronas y thread-safety
+- **📖 Comprensión de Frameworks**: Implementación clara de HttpListener, middleware pipeline, DI
+- **🔧 Patrones de Diseño**: Middleware, policy inheritance, async/await, channel-based concurrency
+- **🛡️ Conceptos Avanzados**: JWT, rate limiting, WebSocket/SSE, multi-tenancy, WAF
+- **⚡ Performance Engineering**: Pooling, partitioning, hardware profiles, métricas
 
-### 👨‍💻 **Para Experimentación**
-- **🎯 Configuración Flexible**: Modificar comportamiento vía JSON
-- **🔍 Debugging Educativo**: Modo development con bypass de autenticación
-- **📊 Métricas Básicas**: Logging de performance y eventos del sistema
-- **🧪 Testing de Conceptos**: Endpoints de prueba para validar funcionalidades
-
-### ⚠️ **Limitaciones Actuales**
-- **🚧 Proyecto Experimental**: No optimizado para producción real
-- **📝 Documentación en Desarrollo**: Algunas características en estado beta
-- **🔒 Seguridad Básica**: Implementaciones educativas, no de grado empresarial
-- **⚡ Performance Limitado**: HttpListener no es tan eficiente como ASP.NET Core
+### 🎯 **Casos de Uso**
+- **🔧 Microservicios**: API HTTP liviana con bajo footprint de memoria
+- **🏢 SaaS Multi-Tenant**: Aislamiento de tenants con configuración independiente
+- **📡 Real-Time APIs**: WebSocket/SSE para dashboards y notificaciones
+- **🛡️ WAF-Protected Endpoints**: Validación de seguridad en capa de aplicación
+- **📚 Educación**: Framework para enseñar arquitectura de servidores web
 
 ---
 
@@ -662,6 +691,57 @@ El framework incluye **Roslyn Analyzers** que validan las políticas durante la 
 🔍 FastApi NetCore Analyzers v1.0.0 - Validating global policies...
 🔍 Running Advanced Global Policy Validation...
 ✅ SUCCESS: All global policy rules are followed correctly!
+```
+
+---
+
+## 🎛️ CPanel de Administración
+
+**FastApi NetCore** incluye un **panel de administración completo** (CPanel) con interfaz web y API REST que se ejecuta en un puerto separado (15100 por defecto).
+
+### 📊 Capacidades del CPanel
+
+| Sección | Funcionalidad |
+|---------|---------------|
+| **Status** | Health check, uptime, métricas del servidor |
+| **WAF** | Reglas de Web Application Firewall |
+| **Tenants** | Gestión de tenants multi-tenant |
+| **Settings** | Configuración dinámica del servidor |
+| **Events** | Stream de eventos en tiempo real (SSE) |
+| **Contracts** | Gestión de contratos de API |
+| **Auth** | Autenticación de administradores |
+| **Notifications** | Configuración de canales (Console/SSE/Webhook/Email) |
+| **Traffic** | Métricas de tráfico en tiempo real |
+
+### 🔌 Acceso
+
+```
+URL: http://localhost:15100/cpanel/
+Credenciales: admin@cpanel.local / admin123 (demo)
+```
+
+### 📡 Eventos Real-Time
+
+El CPanel soporta notificaciones por múltiples canales configurables en `appsettings.json`:
+
+```json
+{
+  "CpanelConfig": {
+    "NotificationChannels": {
+      "Console": { "Enabled": true, "MinSeverity": "Warning" },
+      "SSE": { "Enabled": true, "MinSeverity": "Debug" },
+      "Webhook": { "Enabled": false, "Url": "http://localhost:9000/webhook", "MinSeverity": "Error" },
+      "Email": { "Enabled": false, "SmtpHost": "smtp.example.com", "MinSeverity": "Critical" }
+    }
+  }
+}
+```
+
+### 🧪 Testing E2E del CPanel
+
+```powershell
+# Ejecuta tests automatizados del CPanel con Playwright
+.\Tests\Run-Tests.ps1 -ApiPort 15099 -CpanelPort 15100
 ```
 
 ---
