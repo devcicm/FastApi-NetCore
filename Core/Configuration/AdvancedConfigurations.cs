@@ -128,6 +128,7 @@ namespace FastApi_NetCore.Core.Configuration
         public PerformanceProfile Testing { get; set; } = new();
         public PerformanceProfile Production { get; set; } = new();
         public PerformanceProfile HighLoad { get; set; } = new();
+        public PerformanceProfile Cloudflare { get; set; } = new();
     }
 
     // ===================================

@@ -177,6 +177,7 @@ public partial class Program
                         "Testing" => performanceProfiles.Testing,
                         "Production" => performanceProfiles.Production,
                         "HighLoad" => performanceProfiles.HighLoad,
+                        "Cloudflare" => performanceProfiles.Cloudflare,
                         _ => null
                     };
 
@@ -208,6 +209,7 @@ public partial class Program
 
                 // Registrar otros servicios
                 services.AddSingleton<IHttpRouter, HttpRouter>();
+                services.AddSingleton<HttpRouter>();
 
                 // Registrar middlewares (orden es importante para el rendimiento)
                 if (serverConfig.EnableRequestTracing)
@@ -219,7 +221,7 @@ public partial class Program
                 services.AddSingleton<ResponseCacheMiddleware>(); // Cuarto: Caché (puede evitar procesamiento)
                 services.AddSingleton<CompressionMiddleware>(); // Quinto: Compresión (al final del pipeline)
                 services.AddSingleton<LoggingMiddleware>(); // Sexto: Logging
-                services.AddSingleton<IpFilterMiddleware>(); // Séptimo: Filtros de IP
+                // IpFilterMiddleware se instancia manualmente en HttpService con config de IP
                 services.AddSingleton<RateLimitingMiddleware>(); // Octavo: Rate limiting
                 services.AddSingleton<ApiKeyMiddleware>(); // Noveno: API Keys
                 services.AddSingleton<ServiceProviderMiddleware>(); // Último: Service provider

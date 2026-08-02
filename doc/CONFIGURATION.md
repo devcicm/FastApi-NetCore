@@ -350,6 +350,7 @@ Perfiles de configuración preoptimizados para diferentes entornos de ejecución
 | `Testing` | Tests automatizados - balanceado |
 | `Production` | Producción - alto throughput, logging mínimo |
 | `HighLoad` | Carga extrema - máxima capacidad |
+| `Cloudflare` | Cloudflare Proxy/Tunnel - keep-alive optimizado para WS/SSE |
 
 ### Desarrollo (Development)
 ```json
@@ -420,6 +421,33 @@ Perfiles de configuración preoptimizados para diferentes entornos de ejecución
 }
 ```
 
+### Cloudflare (Cloudflare Proxy/Tunnel)
+```json
+"Cloudflare": {
+  "PartitioningConfig": {
+    "BasePartitions": 0,
+    "MaxQueueDepthPerPartition": 3000,
+    "EnableProcessingLogs": false,
+    "EnableDetailedMetrics": true,
+    "RequestTimeoutSeconds": 100
+  },
+  "LoadBalancingConfig": {
+    "CapacityThresholdPercentage": 80,
+    "CircuitBreaker": { "ErrorThresholdPercentage": 20 },
+    "EnableLoadBalancingMetrics": true,
+    "LogLoadBalancingDecisions": false,
+    "WorkerHealthCheckIntervalSeconds": 30
+  },
+  "ChannelsConfig": {
+    "ChannelCapacities": [4000, 2500, 1500],
+    "EnableChannelDiagnostics": false,
+    "EnableChannelMetrics": true,
+    "WriteTimeoutMilliseconds": 300,
+    "ReadTimeoutMilliseconds": 1500
+  }
+}
+```
+
 ### Activación de Perfil
 ```json
 "ActivePerformanceProfile": "Development"
@@ -484,9 +512,6 @@ Soporte para múltiples tenants con configuración aislada y connection strings 
 ## 13. 🔌 **StreamingConfig** - WebSocket & SSE
 
 > **Nota**: Los valores de `StreamingConfig` son límites globales. Los handlers pueden tener límites más restrictivos vía atributos `[StreamingOptions]`.
-
-### Propósito
-Configuración de conexiones en tiempo real (WebSocket y Server-Sent Events).
 
 ### Propósito
 Configuración de conexiones en tiempo real (WebSocket y Server-Sent Events).
@@ -560,6 +585,54 @@ FastApi NetCore/
         └── net8.0/
             └── appsettings.json  # Copiado automáticamente al build
 ```
+
+---
+
+## 15. 🌐 **CloudflareStreamingConfig** - Optimizado para Cloudflare Proxy/Tunnel
+
+### Propósito
+Configuración especializada para mantener conexiones WebSocket, SSE y gRPC persistentes detrás de Cloudflare Proxy y Cloudflare Tunnel. Basada en [Guia_KeepAlive_Cloudflare_WS_SSE_gRPC_TCP.docx](file:///C:/Users/Carlos%20Ivan/Desktop/ws/Guia_KeepAlive_Cloudflare_WS_SSE_gRPC_TCP.docx).
+
+### Valores Críticos de Cloudflare
+| Timeout | Valor | Referencia |
+|--------|-------|------------|
+| Proxy Read Timeout | 100s (HTTP/2), 120s (general) | Error 524 |
+| Proxy Idle Timeout | 900s (fijo) | CF-1 |
+| TCP Keep-Alive Interval | 30s | Cloudflare→origin |
+| WebSocket Idle Cutoff | ~100s | Comportamiento reportado |
+
+> **⚠️ Regla**: Heartbeats deben ser **< 100s** (recomendado: 30-45s)
+
+### CloudflareStreamingConfig
+| Campo | Tipo | Valor Cloudflare | Descripción |
+|-------|------|------------------|-------------|
+| `WebSocket.PingIntervalSeconds` | int | **30** | PING cada 30s < 100s timeout |
+| `SSE.KeepAliveSeconds` | int | **15** | Comentarios `: heartbeat` cada 15s |
+| `Grpc.KeepAlivePingDelaySeconds` | int | **45** | HTTP/2 PING cada 45s |
+| `Tcp.KeepAliveSeconds` | int | **30** | TCP keep-alive del SO |
+
+### Cloudflare Tunnel (cloudflared config.yml)
+```yaml
+# Parameters para originRequest en cloudflared
+originRequest:
+  keepAliveTimeout: 15m    # Default 1m30s
+  keepAliveConnections: 200 # Default 100
+  tcpKeepAlive: 30s        # Default 30s
+```
+
+### Activar Perfil Cloudflare
+```json
+{
+  "ActivePerformanceProfile": "Cloudflare"
+}
+```
+
+### Referencias
+- CF-1: [Cloudflare Connection Limits](https://developers.cloudflare.com/fundamentals/reference/connection-limits/)
+- CF-2: [Cloudflare HTTP/2 to Origin](https://developers.cloudflare.com/speed/optimization/protocol/http2-to-origin/)
+- CF-3: [Cloudflare Error 524](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-524/)
+- CF-4: [Cloudflare Tunnel Origin Parameters](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/cloudflared-parameters/origin-parameters/)
+- WS-1: [websocket.org Cloudflare Guide](https://websocket.org/guides/infrastructure/cloudflare/)
 
 ---
 
