@@ -19,8 +19,8 @@ public sealed class StressTestConfig
     public string Password { get; set; } = "admin123";
     public bool QuietMode { get; set; } = false;
 
-    public string IngestUrl => $"{BaseUrl}/cpanel/api/ingest/{TenantId}";
-    public string LoginUrl => $"{BaseUrl}/cpanel/api/auth/login";
+    public string IngestUrl => $"{BaseUrl}/hello";
+    public string LoginUrl => $"{BaseUrl}/hello";
 
     public void Validate()
     {

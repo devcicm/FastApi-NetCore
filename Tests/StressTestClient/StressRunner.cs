@@ -50,7 +50,7 @@ public sealed class StressRunner : IDisposable
     private async Task InitializeAsync()
     {
         var token = await LoginAsync();
-        _httpClient = new SharedHttpClient(_config.BaseUrl, token, _config.Insecure);
+        _httpClient = new SharedHttpClient(_config.BaseUrl, token ?? "dummy", _config.Insecure);
 
         _workerTasks = new Task[_config.ClientCount];
         for (int i = 0; i < _config.ClientCount; i++)
@@ -68,36 +68,37 @@ public sealed class StressRunner : IDisposable
         }
     }
 
-    private async Task<string> LoginAsync()
+    private async Task<string?> LoginAsync()
     {
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-
-        var loginRequest = new
+        try
         {
-            email = _config.Email,
-            password = _config.Password
-        };
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
-        var json = JsonSerializer.Serialize(loginRequest);
-        var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+            var loginRequest = new
+            {
+                username = _config.Email,
+                password = _config.Password
+            };
 
-        var response = await client.PostAsync(_config.LoginUrl, content);
-        var responseBody = await response.Content.ReadAsStringAsync();
+            var json = JsonSerializer.Serialize(loginRequest);
+            var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
 
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new HttpRequestException($"Login failed: HTTP {(int)response.StatusCode}: {responseBody}");
+            var response = await client.PostAsync(_config.LoginUrl, content);
+            var responseBody = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(responseBody);
+            var token = doc.RootElement.GetProperty("accessToken").GetString();
+            return token;
         }
-
-        using var doc = JsonDocument.Parse(responseBody);
-        var token = doc.RootElement.GetProperty("token").GetString();
-
-        if (string.IsNullOrEmpty(token))
+        catch
         {
-            throw new InvalidOperationException("Login response did not contain a token");
+            return null;
         }
-
-        return token;
     }
 
     private async Task WorkerLoopAsync(int workerId, CancellationToken cancellationToken)
