@@ -362,10 +362,10 @@ namespace FastApi_NetCore.Core.Cpanel
         public async Task DisposeAsync()
         {
             if (_disposed) return;
-            _disposed = true;
 
             await StopAsync(TimeSpan.FromSeconds(5));
             _cts?.Dispose();
+            _disposed = true;
 
             GC.SuppressFinalize(this);
         }

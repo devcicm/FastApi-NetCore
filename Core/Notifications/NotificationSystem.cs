@@ -119,7 +119,7 @@ namespace FastApi_NetCore.Core.Notifications
             return await _channel.Reader.ReadAsync(ct);
         }
 
-        public ChannelReader<NotificationMessage> Reader => _channel.Reader;
+        internal ChannelReader<NotificationMessage> Reader => _channel.Reader;
     }
 
     public class NotificationDispatcher : IDisposable
@@ -249,14 +249,13 @@ namespace FastApi_NetCore.Core.Notifications
             if (_disposed) return;
             _disposed = true;
 
-            Stop();
-
-            if (_cts != null)
+            if (_isRunning)
             {
-                _cts.Cancel();
-                _cts.Dispose();
-                _cts = null;
+                _cts?.Cancel();
             }
+
+            _cts?.Dispose();
+            _cts = null;
 
             foreach (var channel in _channels)
             {

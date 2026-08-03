@@ -8,8 +8,11 @@ using System.Threading.Tasks;
 namespace FastApi_NetCore.Core.Utils
 {
     /// <summary>
-    /// Gestor del ciclo de vida de la aplicación que asegura la liberación correcta de todos los recursos
+    /// [DEPRECATED] Use Microsoft.Extensions.Hosting.IHostApplicationLifetime instead.
+    /// This class duplicates lifecycle management that the Generic Host already provides.
+    /// Will be removed in a future version.
     /// </summary>
+    [Obsolete("Use IHostApplicationLifetime from Microsoft.Extensions.Hosting. This class will be removed in a future version.")]
     public sealed class ApplicationLifecycleManager : IDisposable
     {
         private readonly ConcurrentBag<IDisposable> _disposableServices = new();
@@ -25,10 +28,6 @@ namespace FastApi_NetCore.Core.Utils
         {
             _logInfo = logInfo ?? (_ => { });
             _logWarning = logWarning ?? (_ => { });
-
-            // Registrar para el shutdown del proceso
-            AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
-            Console.CancelKeyPress += OnCancelKeyPress;
         }
 
         /// <summary>
@@ -84,13 +83,8 @@ namespace FastApi_NetCore.Core.Utils
 
             try
             {
-                // 1. Ejecutar callbacks de shutdown
                 await ExecuteShutdownCallbacks(cts.Token);
-
-                // 2. Ejecutar tareas async de limpieza
                 await ExecuteAsyncCleanupTasks(cts.Token);
-
-                // 3. Disponer servicios
                 await DisposeServicesAsync(cts.Token);
 
                 _logInfo("[LIFECYCLE] Graceful shutdown completed successfully");
@@ -110,7 +104,7 @@ namespace FastApi_NetCore.Core.Utils
         private async Task ExecuteShutdownCallbacks(CancellationToken cancellationToken)
         {
             _logInfo("[LIFECYCLE] Executing shutdown callbacks...");
-            
+
             var callbacks = new List<Action>();
             lock (_shutdownLock)
             {
@@ -207,7 +201,6 @@ namespace FastApi_NetCore.Core.Utils
         {
             _logInfo("[LIFECYCLE] Executing force cleanup...");
 
-            // Cleanup inmediato sin esperar
             foreach (var disposable in _disposableServices)
             {
                 try
@@ -216,32 +209,7 @@ namespace FastApi_NetCore.Core.Utils
                 }
                 catch
                 {
-                    // Ignorar errores durante force cleanup
                 }
-            }
-        }
-
-        private void OnProcessExit(object sender, EventArgs e)
-        {
-            if (!_disposed && !_isShuttingDown)
-            {
-                // Shutdown rápido para ProcessExit
-                InitiateGracefulShutdownAsync(TimeSpan.FromSeconds(10)).Wait(8000);
-            }
-        }
-
-        private void OnCancelKeyPress(object sender, ConsoleCancelEventArgs e)
-        {
-            if (!_disposed && !_isShuttingDown)
-            {
-                e.Cancel = true; // Prevenir terminación inmediata
-                
-                // Iniciar shutdown graceful en background
-                Task.Run(async () =>
-                {
-                    await InitiateGracefulShutdownAsync(TimeSpan.FromSeconds(15));
-                    Environment.Exit(0);
-                });
             }
         }
 
@@ -251,23 +219,10 @@ namespace FastApi_NetCore.Core.Utils
 
             if (!_isShuttingDown)
             {
-                // Si no se ha iniciado shutdown, hacerlo ahora
                 InitiateGracefulShutdownAsync(TimeSpan.FromSeconds(5)).Wait(4000);
             }
 
             _disposed = true;
-
-            // Unregister event handlers
-            try
-            {
-                AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
-                Console.CancelKeyPress -= OnCancelKeyPress;
-            }
-            catch
-            {
-                // Ignorar errores al desregistrar eventos
-            }
-
             _logInfo("[LIFECYCLE] Application lifecycle manager disposed");
         }
 

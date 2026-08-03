@@ -117,7 +117,7 @@ StressTestResults? results = null;
 
 try
 {
-    using var runner = new StressRunner(config);
+    using var runner = await StressRunner.CreateAsync(config);
     results = await runner.RunAsync();
 }
 catch (OperationCanceledException)

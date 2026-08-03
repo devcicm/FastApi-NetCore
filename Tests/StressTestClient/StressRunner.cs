@@ -14,10 +14,10 @@ public sealed class StressRunner : IDisposable
     private readonly RealTimeDisplay _display;
     private readonly TokenBucketRateLimiter _rateLimiter;
     private readonly BurstMode? _burstMode;
-    private readonly SharedHttpClient _httpClient;
+    private SharedHttpClient? _httpClient;
     private readonly CancellationTokenSource _cts;
-    private readonly Task _displayTask;
-    private readonly Task[] _workerTasks;
+    private Task? _displayTask;
+    private Task[]? _workerTasks;
     private volatile bool _disposed;
     private readonly Stopwatch _totalStopwatch;
     private double _lastRps;
@@ -36,19 +36,29 @@ public sealed class StressRunner : IDisposable
             _burstMode = new BurstMode(config.BurstSize, config.BurstIntervalMs);
         }
 
-        var token = LoginAsync().GetAwaiter().GetResult();
-        _httpClient = new SharedHttpClient(config.BaseUrl, token, config.Insecure);
-
         _cts = new CancellationTokenSource();
         _totalStopwatch = Stopwatch.StartNew();
+    }
 
-        _workerTasks = new Task[config.ClientCount];
-        for (int i = 0; i < config.ClientCount; i++)
+    public static async Task<StressRunner> CreateAsync(StressTestConfig config)
+    {
+        var runner = new StressRunner(config);
+        await runner.InitializeAsync();
+        return runner;
+    }
+
+    private async Task InitializeAsync()
+    {
+        var token = await LoginAsync();
+        _httpClient = new SharedHttpClient(_config.BaseUrl, token, _config.Insecure);
+
+        _workerTasks = new Task[_config.ClientCount];
+        for (int i = 0; i < _config.ClientCount; i++)
         {
             _workerTasks[i] = Task.Run(() => WorkerLoopAsync(i, _cts.Token));
         }
 
-        if (!config.QuietMode)
+        if (!_config.QuietMode)
         {
             _displayTask = Task.Run(DisplayLoopAsync);
         }

@@ -1,5 +1,6 @@
 using FastApi_NetCore.Core.Interfaces.Events;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Threading.Channels;
 
 namespace FastApi_NetCore.Core.Contracts.Events
@@ -13,6 +14,7 @@ namespace FastApi_NetCore.Core.Contracts.Events
         private long _totalEventsPublished;
         private int _totalSubscriptions;
         private DateTimeOffset? _lastEventTimestamp;
+        private long _totalProcessingTimeTicks;
 
         public EventPublisher()
         {
@@ -62,7 +64,10 @@ namespace FastApi_NetCore.Core.Contracts.Events
             {
                 lock (handlersList)
                 {
-                    handlersList.Remove(handler);
+                    if (handlersList.Remove(handler))
+                    {
+                        Interlocked.Decrement(ref _totalSubscriptions);
+                    }
                 }
             }
         }
@@ -73,21 +78,27 @@ namespace FastApi_NetCore.Core.Contracts.Events
             {
                 lock (handlersList)
                 {
-                    handlersList.Remove(handler);
+                    if (handlersList.Remove(handler))
+                    {
+                        Interlocked.Decrement(ref _totalSubscriptions);
+                    }
                 }
             }
         }
 
         public EventPublisherStatistics GetStatistics()
         {
+            var totalEvents = Interlocked.Read(ref _totalEventsPublished);
+            var avgMs = totalEvents > 0 ? TimeSpan.FromTicks(Interlocked.Read(ref _totalProcessingTimeTicks) / totalEvents).TotalMilliseconds : 0;
+
             return new EventPublisherStatistics
             {
-                TotalEventsPublished = (int)Interlocked.Read(ref _totalEventsPublished),
+                TotalEventsPublished = (int)totalEvents,
                 TotalSubscriptions = _totalSubscriptions,
                 EventsInQueue = _eventChannel.Reader.Count,
                 EventsByType = GetEventsByType(),
                 LastEventTimestamp = _lastEventTimestamp,
-                AverageProcessingTime = TimeSpan.Zero
+                AverageProcessingTime = TimeSpan.FromMilliseconds(avgMs)
             };
         }
 
@@ -108,35 +119,60 @@ namespace FastApi_NetCore.Core.Contracts.Events
         private async Task ProcessEventAsync(IEvent @event)
         {
             var eventType = @event.GetType();
+            var stopwatch = Stopwatch.StartNew();
 
-            if (!_handlers.TryGetValue(eventType, out var handlersList))
-                return;
-
-            List<object> handlersCopy;
-            lock (handlersList)
+            try
             {
-                handlersCopy = handlersList.ToList();
-            }
+                if (!_handlers.TryGetValue(eventType, out var handlersList))
+                    return;
 
-            var tasks = handlersCopy.Select(h => InvokeHandlerAsync(h, @event));
-            await Task.WhenAll(tasks).ConfigureAwait(false);
+                List<object> handlersCopy;
+                lock (handlersList)
+                {
+                    handlersCopy = handlersList.ToList();
+                }
+
+                var tasks = handlersCopy.Select(h => InvokeHandlerAsync(h, @event));
+                await Task.WhenAll(tasks).ConfigureAwait(false);
+            }
+            finally
+            {
+                stopwatch.Stop();
+                Interlocked.Add(ref _totalProcessingTimeTicks, stopwatch.ElapsedTicks);
+            }
         }
 
         private async Task InvokeHandlerAsync(object handler, IEvent @event)
         {
             try
             {
-                if (handler is IEventHandler<IEvent> typedHandler)
+                var handlerType = handler.GetType();
+
+                var handlerInterface = handlerType.GetInterface("IEventHandler`1");
+                if (handlerInterface != null)
                 {
-                    await typedHandler.HandleAsync(@event).ConfigureAwait(false);
+                    var eventTypeArg = handlerInterface.GetGenericArguments()[0];
+                    var handleMethod = handlerType.GetMethod("HandleAsync");
+
+                    if (handleMethod != null)
+                    {
+                        var result = handleMethod.Invoke(handler, new object[] { @event, CancellationToken.None });
+                        if (result is Task task)
+                        {
+                            await task.ConfigureAwait(false);
+                        }
+                        return;
+                    }
                 }
-                else if (handler is Func<IEvent, Task> typedFunc)
+
+                if (handler is Func<IEvent, Task> typedFunc)
                 {
                     await typedFunc(@event).ConfigureAwait(false);
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"[EVENT-PUBLISHER] Handler invocation failed: {ex.Message}");
             }
         }
 

@@ -4,8 +4,10 @@ using System.Collections.Generic;
 namespace FastApi_NetCore.Core.Interfaces
 {
     /// <summary>
-    /// Interface base para todos los eventos del sistema
+    /// [DEPRECATED] Use FastApi_NetCore.Core.Interfaces.Events.IEvent instead.
+    /// This legacy interface will be removed in a future version.
     /// </summary>
+    [Obsolete("Use FastApi_NetCore.Core.Interfaces.Events.IEvent instead. This legacy interface will be removed in a future version.")]
     public interface IEvent
     {
         /// <summary>
@@ -40,8 +42,10 @@ namespace FastApi_NetCore.Core.Interfaces
     }
 
     /// <summary>
-    /// Clase base abstracta para eventos
+    /// [DEPRECATED] Use FastApi_NetCore.Core.Contracts.Events.EventBase instead.
+    /// This legacy class will be removed in a future version.
     /// </summary>
+    [Obsolete("Use FastApi_NetCore.Core.Contracts.Events.EventBase instead. This legacy class will be removed in a future version.")]
     public abstract class EventBase : IEvent
     {
         protected EventBase(string source = "FastApi.NetCore")
@@ -63,16 +67,20 @@ namespace FastApi_NetCore.Core.Interfaces
     }
 
     /// <summary>
-    /// Interface para manejo de eventos
+    /// [DEPRECATED] Use FastApi_NetCore.Core.Interfaces.Events.IEventHandler instead.
+    /// This legacy interface will be removed in a future version.
     /// </summary>
+    [Obsolete("Use FastApi_NetCore.Core.Interfaces.Events.IEventHandler instead. This legacy interface will be removed in a future version.")]
     public interface IEventHandler<in T> where T : IEvent
     {
         Task HandleAsync(T @event);
     }
 
     /// <summary>
-    /// Interface para el bus de eventos
+    /// [DEPRECATED] Use FastApi_NetCore.Core.Interfaces.Events.IEventPublisher instead.
+    /// This legacy interface will be removed in a future version.
     /// </summary>
+    [Obsolete("Use FastApi_NetCore.Core.Interfaces.Events.IEventPublisher instead. This legacy interface will be removed in a future version.")]
     public interface IEventBus
     {
         /// <summary>
@@ -102,8 +110,9 @@ namespace FastApi_NetCore.Core.Interfaces
     }
 
     /// <summary>
-    /// Estadísticas del event bus
+    /// [DEPRECATED] Estadísticas del event bus - use EventPublisherStatistics from Core.Interfaces.Events
     /// </summary>
+    [Obsolete("Use FastApi_NetCore.Core.Interfaces.Events.EventPublisherStatistics instead.")]
     public class EventBusStatistics
     {
         public int TotalEventsPublished { get; set; }

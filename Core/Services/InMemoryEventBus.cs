@@ -10,8 +10,10 @@ using System.Threading.Tasks;
 namespace FastApi_NetCore.Core.Services
 {
     /// <summary>
-    /// Implementación en memoria del Event Bus para desarrollo y testing
+    /// [DEPRECATED] Use FastApi_NetCore.Core.Contracts.Events.EventPublisher instead.
+    /// This legacy implementation will be removed in a future version.
     /// </summary>
+    [Obsolete("Use FastApi_NetCore.Core.Contracts.Events.EventPublisher instead. This legacy class will be removed in a future version.")]
     public class InMemoryEventBus : IEventBus, IDisposable
     {
         private readonly ConcurrentDictionary<Type, List<object>> _handlers;
