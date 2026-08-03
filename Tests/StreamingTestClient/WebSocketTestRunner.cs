@@ -24,13 +24,13 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
             try
             {
                 if (!config.QuietMode)
-                    AnsiConsole.MarkupLine($"[cyan][{report.ConnectionId}][/] Connecting to [yellow]{wsUri}[/]");
+                    AnsiConsole.MarkupLine(report.ConnectionId + " [cyan]Connecting to[/] [yellow]" + wsUri + "[/]");
 
                 await ws.ConnectAsync(wsUri, cancellationToken);
                 report.ConnectedAt = DateTime.UtcNow;
 
                 if (!config.QuietMode)
-                    AnsiConsole.MarkupLine($"[green][{report.ConnectionId}][/] Connected at {report.ConnectedAt:HH:mm:ss.fff}");
+                    AnsiConsole.MarkupLine(report.ConnectionId + " [green]Connected at[/] " + report.ConnectedAt.ToString("HH:mm:ss.fff"));
 
                 var buffer = new byte[4096];
                 var lastActivity = DateTime.UtcNow;
@@ -55,14 +55,14 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                                     report.HeartbeatsSent++;
                                     lastActivity = DateTime.UtcNow;
                                     if (!config.QuietMode)
-                                        AnsiConsole.MarkupLine($"[blue][{report.ConnectionId}][/] Heartbeat sent at {DateTime.UtcNow:HH:mm:ss}");
+                                        AnsiConsole.MarkupLine(report.ConnectionId + " [blue]Heartbeat sent at[/] " + DateTime.UtcNow.ToString("HH:mm:ss"));
                                 }
                             }
                             catch (OperationCanceledException) { break; }
                             catch (Exception ex)
                             {
                                 if (!config.QuietMode)
-                                    AnsiConsole.MarkupLine($"[red][{report.ConnectionId}][/] Heartbeat error: {ex.Message}");
+                                    AnsiConsole.MarkupLine(report.ConnectionId + " [red]Heartbeat error:[/] " + ex.Message);
                                 break;
                             }
                         }
@@ -80,7 +80,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                         if (completed == timeoutTask)
                         {
                             if (!config.QuietMode)
-                                AnsiConsole.MarkupLine($"[yellow][{report.ConnectionId}][/] Receive timeout (5s), connection still open");
+                                AnsiConsole.MarkupLine(report.ConnectionId + " [yellow]Receive timeout (5s), connection still open[/]");
                             continue;
                         }
 
@@ -94,7 +94,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                             report.DisconnectedAt = DateTime.UtcNow;
 
                             if (!config.QuietMode)
-                                AnsiConsole.MarkupLine($"[red][{report.ConnectionId}][/] Server closed: {report.DisconnectReason} (code {report.CloseCode})");
+                                AnsiConsole.MarkupLine(report.ConnectionId + " [red]Server closed:[/] " + report.DisconnectReason + " (code " + report.CloseCode + ")");
 
                             await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Test done", CancellationToken.None);
                             break;
@@ -104,7 +104,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                         var msg = Encoding.UTF8.GetString(buffer, 0, result.Count);
 
                         if (!config.QuietMode && report.MessagesReceived <= 5)
-                            AnsiConsole.MarkupLine($"[green][{report.ConnectionId}][/] Received: {msg.Substring(0, Math.Min(80, msg.Length))}");
+                            AnsiConsole.MarkupLine(report.ConnectionId + " [green]Received:[/] " + msg.Substring(0, Math.Min(80, msg.Length)));
                     }
                     catch (WebSocketException wsex)
                     {
@@ -112,7 +112,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                         report.DisconnectReason = $"WebSocketException: {wsex.Message}";
                         report.CloseCode = (int?)wsex.WebSocketErrorCode;
                         if (!config.QuietMode)
-                            AnsiConsole.MarkupLine($"[red][{report.ConnectionId}][/] WebSocket error: {wsex.Message}");
+                            AnsiConsole.MarkupLine(report.ConnectionId + " [red]WebSocket error:[/] " + wsex.Message);
                         break;
                     }
                     catch (Exception ex)
@@ -120,7 +120,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                         report.DisconnectedAt = DateTime.UtcNow;
                         report.DisconnectReason = $"Exception: {ex.Message}";
                         if (!config.QuietMode)
-                            AnsiConsole.MarkupLine($"[red][{report.ConnectionId}][/] Error: {ex.Message}");
+                            AnsiConsole.MarkupLine(report.ConnectionId + " [red]Error:[/] " + ex.Message);
                         break;
                     }
                 }
@@ -150,7 +150,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                 report.DisconnectedAt = DateTime.UtcNow;
                 report.DisconnectReason = $"Connection failed: {ex.Message}";
                 if (!config.QuietMode)
-                    AnsiConsole.MarkupLine($"[red][{report.ConnectionId}][/] Failed to connect: {ex.Message}");
+                    AnsiConsole.MarkupLine(report.ConnectionId + " [red]Failed to connect:[/] " + ex.Message);
             }
 
             return report;

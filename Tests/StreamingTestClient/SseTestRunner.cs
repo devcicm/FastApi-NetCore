@@ -22,7 +22,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
             try
             {
                 if (!config.QuietMode)
-                    AnsiConsole.MarkupLine($"[cyan][{report.ConnectionId}][/] Connecting to [yellow]{sseUri}[/]");
+                    AnsiConsole.MarkupLine(report.ConnectionId + " [cyan]Connecting to[/] [yellow]" + sseUri + "[/]");
 
                 using var httpClient = new HttpClient
                 {
@@ -39,13 +39,13 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                     report.DisconnectedAt = DateTime.UtcNow;
                     report.DisconnectReason = $"HTTP {(int)response.StatusCode} {response.StatusCode}";
                     if (!config.QuietMode)
-                        AnsiConsole.MarkupLine($"[red][{report.ConnectionId}][/] HTTP error: {response.StatusCode}");
+                        AnsiConsole.MarkupLine(report.ConnectionId + " [red]HTTP error:[/] " + response.StatusCode);
                     return report;
                 }
 
                 report.ConnectedAt = DateTime.UtcNow;
                 if (!config.QuietMode)
-                    AnsiConsole.MarkupLine($"[green][{report.ConnectionId}][/] Connected at {report.ConnectedAt:HH:mm:ss.fff}");
+                    AnsiConsole.MarkupLine(report.ConnectionId + " [green]Connected at[/] " + report.ConnectedAt.ToString("HH:mm:ss.fff"));
 
                 using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
                 using var reader = new StreamReader(stream);
@@ -64,7 +64,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                         if (completed == timeoutTask)
                         {
                             if (!config.QuietMode)
-                                AnsiConsole.MarkupLine($"[yellow][{report.ConnectionId}][/] SSE read timeout (10s), checking connection...");
+                                AnsiConsole.MarkupLine(report.ConnectionId + " [yellow]SSE read timeout (10s), checking connection...[/]");
                             continue;
                         }
 
@@ -74,7 +74,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                             report.DisconnectedAt = DateTime.UtcNow;
                             report.DisconnectReason = "Stream ended (server closed)";
                             if (!config.QuietMode)
-                                AnsiConsole.MarkupLine($"[red][{report.ConnectionId}][/] Stream ended");
+                                AnsiConsole.MarkupLine(report.ConnectionId + " [red]Stream ended[/]");
                             break;
                         }
 
@@ -82,7 +82,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                         if (!config.QuietMode && report.MessagesReceived <= 5)
                         {
                             var preview = new string(buffer, 0, Math.Min(charsRead, 100));
-                            AnsiConsole.MarkupLine($"[green][{report.ConnectionId}][/] Received: {preview.Replace("\n", "\\n")}");
+                            AnsiConsole.MarkupLine(report.ConnectionId + " [green]Received:[/] " + preview.Replace("\n", "\\n"));
                         }
                     }
                     catch (IOException ioex)
@@ -90,7 +90,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                         report.DisconnectedAt = DateTime.UtcNow;
                         report.DisconnectReason = $"IO error: {ioex.Message}";
                         if (!config.QuietMode)
-                            AnsiConsole.MarkupLine($"[red][{report.ConnectionId}][/] IO error: {ioex.Message}");
+                            AnsiConsole.MarkupLine(report.ConnectionId + " [red]IO error:[/] " + ioex.Message);
                         break;
                     }
                     catch (Exception ex)
@@ -98,7 +98,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                         report.DisconnectedAt = DateTime.UtcNow;
                         report.DisconnectReason = $"Exception: {ex.Message}";
                         if (!config.QuietMode)
-                            AnsiConsole.MarkupLine($"[red][{report.ConnectionId}][/] Error: {ex.Message}");
+                            AnsiConsole.MarkupLine(report.ConnectionId + " [red]Error:[/] " + ex.Message);
                         break;
                     }
                 }
@@ -114,7 +114,7 @@ namespace FastApi_NetCore.Tests.StreamingTestClient
                 report.DisconnectedAt = DateTime.UtcNow;
                 report.DisconnectReason = $"Connection failed: {ex.Message}";
                 if (!config.QuietMode)
-                    AnsiConsole.MarkupLine($"[red][{report.ConnectionId}][/] Failed to connect: {ex.Message}");
+                    AnsiConsole.MarkupLine(report.ConnectionId + " [red]Failed to connect:[/] " + ex.Message);
             }
 
             return report;
