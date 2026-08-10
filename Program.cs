@@ -3,6 +3,8 @@ using FastApi_NetCore.Core.Configuration;
 using FastApi_NetCore.Core.Contracts.Events;
 using FastApi_NetCore.Core.Contracts.Observability;
 using FastApi_NetCore.Core.Contracts.Transport;
+using FastApi_NetCore.Core.Data.Extensions;
+using FastApi_NetCore.Core.Handlers;
 using FastApi_NetCore.Core.Interfaces;
 using FastApi_NetCore.Core.Interfaces.Events;
 using FastApi_NetCore.Core.Interfaces.Observability;
@@ -30,12 +32,16 @@ using FastApi_NetCore.Integrations.Redis;
 #if ENABLE_CPANEL
 using FastApi_NetCore.Core.Cpanel;
 using FastApi_NetCore.Core.Cpanel.Configuration;
+using FastApi_NetCore.Core.Cpanel.Handlers;
+using FastApi_NetCore.Core.Notifications;
+using FastApi_NetCore.Core.Services;
 #endif
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Net;
 using System.Reflection;
 using System.Text;
@@ -46,10 +52,7 @@ public partial class Program
 {
     public static async Task Main(string[] args)
     {
-        // Obtener el directorio base de la aplicación
         var contentRoot = AppContext.BaseDirectory;
-
-        // Establecer el directorio de trabajo actual
         Directory.SetCurrentDirectory(contentRoot);
 
         Console.WriteLine($"Directorio de trabajo: {contentRoot}");
@@ -57,232 +60,30 @@ public partial class Program
 
         var environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
 
-        var host = Host.CreateDefaultBuilder(args)
-            .UseContentRoot(contentRoot)
-            .ConfigureServices((ctx, services) =>
-            {
-                // Configurar ConfigurationManager primero
-                var configManager = new ConfigurationManager();
-                configManager.ConfigureServices(services);
+        var host = BuildHost(args);
 
-                // Obtener configuración para decisiones condicionales
-                var serverConfig = configManager.GetServerConfig();
-
-                // Configurar servicios de credenciales
-                services.Configure<CredentialConfig>(ctx.Configuration.GetSection("CredentialConfig"));
-                services.Configure<ApiKeyConfig>(ctx.Configuration.GetSection("ApiKeyConfig"));
-                services.Configure<RateLimitConfig>(ctx.Configuration.GetSection("RateLimitConfig"));
-
-                // Servicios base
-                services.AddSingleton<IHttpResponseHandler, ResponseSerializer>();
-                // No registrar ILoggerService aquí porque ya se registra en ConfigurationManager.ConfigureServices
-
-                // Servicios condicionales - API Keys
-                if (serverConfig.EnableApiKeys)
-                {
-                    services.AddSingleton<IApiKeyService, SecureApiKeyService>();
-                }
-                else
-                {
-                    services.AddSingleton<IApiKeyService, SecureApiKeyService>(); // Using secure implementation even when disabled
-                }
-
-                // Servicios condicionales - Rate Limiting
-                if (serverConfig.EnableRateLimiting)
-                {
-                    services.AddSingleton<IRateLimitService, RateLimitService>();
-                }
-                else
-                {
-                    services.AddSingleton<IRateLimitService, NullRateLimitService>();
-                }
-
-
-                // Registrar servicios de autenticación
-                services.AddSingleton<JwtTokenGenerator>();
-                services.AddSingleton<ICredentialService, CredentialService>();
-
-                // Registrar servicios de validación de políticas
-                services.AddSingleton<HierarchicalPolicyResolver>();
-                services.AddSingleton<PolicyConflictValidator>(); // Mantener para compatibilidad
-
-                // Registrar servicios de manejo de recursos
-                services.AddSingleton<ApplicationLifecycleManager>();
-                services.AddSingleton<ResourceManager>();
-                services.AddSingleton<StringBuilderPool>();
-                services.AddSingleton<MemoryStreamPool>();
-
-                // Registrar servicios de observabilidad (contratos unificados)
-                services.AddSingleton<ICorrelationIdAccessor, CorrelationIdAccessor>();
-                services.AddSingleton<ITracer, Tracer>();
-                services.AddSingleton<IMetricsCollector, MetricsCollector>();
-                services.AddSingleton<IEventPublisher, EventPublisher>();
-                services.AddSingleton<IMessageSerializer, JsonMessageSerializer>();
-
-                // Registrar OperationContext factory
-                services.AddScoped<IOperationContext>(provider =>
-                {
-                    var correlationAccessor = provider.GetRequiredService<ICorrelationIdAccessor>();
-                    var tracer = provider.GetRequiredService<ITracer>();
-                    return new OperationContext(correlationAccessor, tracer);
-                });
-
-                // Registrar null object implementations para fallback
-                services.AddSingleton<NullCorrelationIdAccessor>();
-                services.AddSingleton<NullTracer>();
-                services.AddSingleton<NullMetricsCollector>();
-                services.AddSingleton<NullOperationContext>();
-
-                // Multi-Tenancy (opcional - solo si está habilitado en config)
-                services.AddMultiTenancy(ctx.Configuration);
-
-                // WAF - Web Application Firewall (centralizado)
-                var wafConfig = new WafConfig { Enabled = true };
-                services.AddSingleton(wafConfig);
-                services.AddSingleton<IWafRuleProvider, WafRuleProvider>();
-                services.AddSingleton<IWafManager, WafManager>();
-                services.AddSingleton<WafReportingMiddleware>();
-
-                // Streaming Services - WebSocket & SSE
-                services.Configure<StreamingConfig>(ctx.Configuration.GetSection("StreamingConfig"));
-                services.Configure<RedisOptions>(ctx.Configuration.GetSection("RedisConfig"));
-                services.AddSingleton<IConnectionRegistry, StreamingConnectionManager>();
-                services.AddSingleton<WebSocketHandshake>();
-                services.AddSingleton<SseEventFormatter>();
-                services.AddSingleton<SseConnectionHandler>();
-                services.AddSingleton<WebSocketUpgradeMiddleware>();
-                services.AddSingleton<StreamingConnectionMiddleware>();
-
-                // Configurar las nuevas configuraciones avanzadas
-                services.Configure<PartitioningConfig>(ctx.Configuration.GetSection("PartitioningConfig"));
-                services.Configure<LoadBalancingConfig>(ctx.Configuration.GetSection("LoadBalancingConfig"));
-                services.Configure<ChannelsConfig>(ctx.Configuration.GetSection("ChannelsConfig"));
-                services.Configure<PerformanceProfiles>(ctx.Configuration.GetSection("PerformanceProfiles"));
-
-                // Configurar el procesador de requests con balanceo de carga (versión mejorada)
-                services.AddSingleton(provider =>
-                {
-                    var logger = provider.GetRequiredService<ILoggerService>();
-                    var partitioningConfig = ctx.Configuration.GetSection("PartitioningConfig").Get<PartitioningConfig>() ?? new PartitioningConfig();
-                    var loadBalancingConfig = ctx.Configuration.GetSection("LoadBalancingConfig").Get<LoadBalancingConfig>() ?? new LoadBalancingConfig();
-                    var channelsConfig = ctx.Configuration.GetSection("ChannelsConfig").Get<ChannelsConfig>() ?? new ChannelsConfig();
-
-                    // Obtener el perfil de rendimiento activo
-                    var activeProfileName = ctx.Configuration["ActivePerformanceProfile"] ?? "Development";
-                    var performanceProfiles = ctx.Configuration.GetSection("PerformanceProfiles").Get<PerformanceProfiles>() ?? new PerformanceProfiles();
-
-                    PerformanceProfile? activeProfile = activeProfileName switch
-                    {
-                        "Development" => performanceProfiles.Development,
-                        "Testing" => performanceProfiles.Testing,
-                        "Production" => performanceProfiles.Production,
-                        "HighLoad" => performanceProfiles.HighLoad,
-                        "Cloudflare" => performanceProfiles.Cloudflare,
-                        _ => null
-                    };
-
-                    // Aplicar configuración efectiva con perfil de rendimiento
-                    var effectivePartitioningConfig = partitioningConfig.GetEffectivePartitioningConfig(activeProfile);
-                    var effectiveLoadBalancingConfig = loadBalancingConfig.GetEffectiveLoadBalancingConfig(activeProfile);
-                    var effectiveChannelsConfig = channelsConfig.GetEffectiveChannelsConfig(activeProfile);
-
-                    // Convertir a RequestProcessorConfiguration (manteniendo compatibilidad)
-                    var config = new RequestProcessorConfiguration
-                    {
-                        BasePartitions = effectivePartitioningConfig.BasePartitions == 0
-                            ? Math.Max(Environment.ProcessorCount, effectivePartitioningConfig.MinPartitions)
-                            : effectivePartitioningConfig.BasePartitions,
-                        MaxQueueDepthPerPartition = effectivePartitioningConfig.MaxQueueDepthPerPartition,
-                        EnableProcessingLogs = effectivePartitioningConfig.EnableProcessingLogs,
-                        EnableDetailedMetrics = effectivePartitioningConfig.EnableDetailedMetrics,
-                        RequestTimeout = TimeSpan.FromSeconds(effectivePartitioningConfig.RequestTimeoutSeconds)
-                    };
-
-                    logger.LogInformation($"[CONFIG] Active Performance Profile: {activeProfileName}");
-                    logger.LogInformation($"[CONFIG] Effective BasePartitions: {config.BasePartitions}");
-                    logger.LogInformation($"[CONFIG] Effective MaxQueueDepthPerPartition: {config.MaxQueueDepthPerPartition}");
-                    logger.LogInformation($"[CONFIG] Effective RequestTimeout: {config.RequestTimeout.TotalSeconds}s");
-                    logger.LogInformation($"[CONFIG] Circuit Breaker Error Threshold: {effectiveLoadBalancingConfig.CircuitBreaker.ErrorThresholdPercentage}%");
-
-                    return new LoadBalancedPartitionedRequestProcessor(logger, config);
-                });
-
-                // Registrar otros servicios
-                services.AddSingleton<IHttpRouter, HttpRouter>();
-                services.AddSingleton<HttpRouter>();
-
-                // Registrar middlewares (orden es importante para el rendimiento)
-                if (serverConfig.EnableRequestTracing)
-                {
-                    services.AddSingleton<RequestTracingMiddleware>(); // Primero: Tracing (debe estar al inicio)
-                }
-                services.AddSingleton<ConcurrencyThrottleMiddleware>(); // Segundo: Control de concurrencia
-                services.AddSingleton<CorsValidationMiddleware>(); // Tercero: CORS validation (antes de caché)
-                services.AddSingleton<ResponseCacheMiddleware>(); // Cuarto: Caché (puede evitar procesamiento)
-                services.AddSingleton<CompressionMiddleware>(); // Quinto: Compresión (al final del pipeline)
-                services.AddSingleton<LoggingMiddleware>(); // Sexto: Logging
-                // IpFilterMiddleware se instancia manualmente en HttpService con config de IP
-                services.AddSingleton<RateLimitingMiddleware>(); // Octavo: Rate limiting
-                services.AddSingleton<ApiKeyMiddleware>(); // Noveno: API Keys
-                services.AddSingleton<ServiceProviderMiddleware>(); // Último: Service provider
-
-                // Registrar handlers
-                services.AddRouteHandlers();
-
-                // Registrar servicios para inicio MANUAL
-                services.AddSingleton<HttpService.HttpTunnelService>();
-
-#if ENABLE_CPANEL
-                services.Configure<CpanelConfig>(ctx.Configuration.GetSection("CpanelConfig"));
-                services.AddSingleton<CpanelConfig>(sp =>
-                {
-                    var config = ctx.Configuration.GetSection("CpanelConfig").Get<CpanelConfig>();
-                    return config ?? new CpanelConfig();
-                });
-                services.AddSingleton<CpanelService>(sp =>
-                {
-                    var config = sp.GetRequiredService<CpanelConfig>();
-                    var logger = sp.GetRequiredService<ILoggerService>();
-                    var tracer = sp.GetRequiredService<ITracer>();
-                    var metrics = sp.GetRequiredService<IMetricsCollector>();
-                    var serviceProvider = sp.GetRequiredService<IServiceProvider>();
-                    return new CpanelService(config, logger, tracer, metrics, serviceProvider);
-                });
-#endif
-
-             
-            })
-            .UseWindowsService()
-            .Build();
-
-        // Configurar lifecycle management
         var lifecycleManager = host.Services.GetRequiredService<ApplicationLifecycleManager>();
         var logger = host.Services.GetRequiredService<ILoggerService>();
 
-        // ===== ANÁLISIS PROFUNDO DE DEPENDENCIAS =====
         logger.LogInformation("[MAIN] Iniciando análisis profundo de dependencias con reflexión...");
-        
+
         var deepAnalyzer = new FastApi_NetCore.Core.Diagnostics.DeepDependencyAnalyzer(host.Services, logger);
         var analysisReport = await deepAnalyzer.AnalyzeAllDependenciesAsync();
-        
+
         logger.LogInformation($"[MAIN] REPORTE COMPLETO DE DEPENDENCIAS:\n{analysisReport}");
-        
-        // Crear analizador HTTP para diagnóstico de conexiones
+
         var httpAnalyzer = new FastApi_NetCore.Core.Diagnostics.HttpConnectionAnalyzer(logger);
         logger.LogInformation("[MAIN] Analizador HTTP creado para diagnóstico de conexiones");
-        
+
         logger.LogInformation("[MAIN] ===== ANÁLISIS DE DEPENDENCIAS COMPLETADO =====");
-        
-        // Registrar servicios principales para limpieza
+
         lifecycleManager.RegisterDisposable(host.Services.GetRequiredService<ResourceManager>());
         lifecycleManager.RegisterDisposable(host.Services.GetRequiredService<StringBuilderPool>());
         lifecycleManager.RegisterDisposable(host.Services.GetRequiredService<MemoryStreamPool>());
         lifecycleManager.RegisterDisposable(host.Services.GetRequiredService<LoadBalancedPartitionedRequestProcessor>());
         lifecycleManager.RegisterDisposable(logger);
-        
-        // Registrar el host mismo
         lifecycleManager.RegisterDisposable(host);
-        
+
         logger.LogInformation("[MAIN] Application configured with lifecycle management");
 
         var apiService = host.Services.GetRequiredService<HttpService.HttpTunnelService>();
@@ -309,10 +110,224 @@ public partial class Program
         }
         finally
         {
-            // Asegurar limpieza al finalizar
             await lifecycleManager.InitiateGracefulShutdownAsync(TimeSpan.FromSeconds(10));
             lifecycleManager.Dispose();
         }
+    }
+
+    public static IHost BuildHost(
+        string[] args,
+        string? httpPrefix = null,
+        string? connStr = null,
+        Action<IServiceCollection>? configureAdditionalServices = null,
+        bool useWindowsService = true)
+    {
+        var contentRoot = AppContext.BaseDirectory;
+
+        var builder = Host.CreateDefaultBuilder(args)
+            .UseContentRoot(contentRoot)
+            .ConfigureAppConfiguration((ctx, configBuilder) =>
+            {
+                configBuilder.SetBasePath(contentRoot);
+                configBuilder.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
+                configBuilder.AddEnvironmentVariables();
+
+                if (httpPrefix != null || connStr != null)
+                {
+                    var overrides = new Dictionary<string, string?>();
+                    if (httpPrefix != null)
+                        overrides["ServerConfig:HttpPrefix"] = httpPrefix;
+                    if (connStr != null)
+                        overrides["ConnectionStrings:DefaultConnection"] = connStr;
+                    configBuilder.AddInMemoryCollection(overrides);
+                }
+            })
+            .ConfigureServices((ctx, services) =>
+            {
+                var configManager = new ConfigurationManager(ctx.Configuration);
+                configManager.ConfigureServices(services);
+
+                var serverConfig = configManager.GetServerConfig();
+
+                services.Configure<CredentialConfig>(ctx.Configuration.GetSection("CredentialConfig"));
+                services.Configure<ApiKeyConfig>(ctx.Configuration.GetSection("ApiKeyConfig"));
+                services.Configure<RateLimitConfig>(ctx.Configuration.GetSection("RateLimitConfig"));
+
+                services.AddSingleton<IHttpResponseHandler, ResponseSerializer>();
+                services.AddSingleton<BaseApiHandler>();
+
+                if (serverConfig.EnableApiKeys)
+                    services.AddSingleton<IApiKeyService, SecureApiKeyService>();
+                else
+                    services.AddSingleton<IApiKeyService, SecureApiKeyService>();
+
+                if (serverConfig.EnableRateLimiting)
+                    services.AddSingleton<IRateLimitService, RateLimitService>();
+                else
+                    services.AddSingleton<IRateLimitService, NullRateLimitService>();
+
+                services.AddSingleton<JwtTokenGenerator>();
+                services.AddSingleton<ICredentialService, CredentialService>();
+                services.AddSingleton<HierarchicalPolicyResolver>();
+                services.AddSingleton<PolicyConflictValidator>();
+                services.AddSingleton<ApplicationLifecycleManager>();
+                services.AddSingleton<ResourceManager>();
+                services.AddSingleton<StringBuilderPool>();
+                services.AddSingleton<MemoryStreamPool>();
+
+                services.AddSingleton<ICorrelationIdAccessor, CorrelationIdAccessor>();
+                services.AddSingleton<ITracer, Tracer>();
+                services.AddSingleton<IMetricsCollector, MetricsCollector>();
+                services.AddSingleton<IEventPublisher, EventPublisher>();
+                services.AddSingleton<IMessageSerializer, JsonMessageSerializer>();
+
+                services.AddScoped<IOperationContext>(provider =>
+                {
+                    var correlationAccessor = provider.GetRequiredService<ICorrelationIdAccessor>();
+                    var tracer = provider.GetRequiredService<ITracer>();
+                    return new OperationContext(correlationAccessor, tracer);
+                });
+
+                services.AddSingleton<NullCorrelationIdAccessor>();
+                services.AddSingleton<NullTracer>();
+                services.AddSingleton<NullMetricsCollector>();
+                services.AddSingleton<NullOperationContext>();
+
+                services.AddMultiTenancy(ctx.Configuration);
+
+                var wafConfig = ctx.Configuration.GetSection("WafConfig").Get<WafConfig>() ?? new WafConfig();
+                services.AddSingleton(wafConfig);
+                services.AddSingleton<IWafRuleProvider, WafRuleProvider>();
+                services.AddSingleton<IWafManager, WafManager>();
+                services.AddSingleton<WafReportingMiddleware>();
+
+                services.Configure<StreamingConfig>(ctx.Configuration.GetSection("StreamingConfig"));
+                services.Configure<RedisOptions>(ctx.Configuration.GetSection("RedisConfig"));
+                services.AddSingleton<IConnectionRegistry, StreamingConnectionManager>();
+                services.AddSingleton<WebSocketHandshake>();
+                services.AddSingleton<SseEventFormatter>();
+                services.AddSingleton<SseConnectionHandler>();
+                services.AddSingleton<WebSocketUpgradeMiddleware>();
+                services.AddSingleton<StreamingConnectionMiddleware>();
+
+                services.Configure<PartitioningConfig>(ctx.Configuration.GetSection("PartitioningConfig"));
+                services.Configure<LoadBalancingConfig>(ctx.Configuration.GetSection("LoadBalancingConfig"));
+                services.Configure<ChannelsConfig>(ctx.Configuration.GetSection("ChannelsConfig"));
+                services.Configure<PerformanceProfiles>(ctx.Configuration.GetSection("PerformanceProfiles"));
+
+                services.AddSingleton(provider =>
+                {
+                    var logger = provider.GetRequiredService<ILoggerService>();
+                    var partitioningConfig = ctx.Configuration.GetSection("PartitioningConfig").Get<PartitioningConfig>() ?? new PartitioningConfig();
+                    var loadBalancingConfig = ctx.Configuration.GetSection("LoadBalancingConfig").Get<LoadBalancingConfig>() ?? new LoadBalancingConfig();
+                    var channelsConfig = ctx.Configuration.GetSection("ChannelsConfig").Get<ChannelsConfig>() ?? new ChannelsConfig();
+
+                    var activeProfileName = ctx.Configuration["ActivePerformanceProfile"] ?? "Development";
+                    var performanceProfiles = ctx.Configuration.GetSection("PerformanceProfiles").Get<PerformanceProfiles>() ?? new PerformanceProfiles();
+
+                    PerformanceProfile? activeProfile = activeProfileName switch
+                    {
+                        "Development" => performanceProfiles.Development,
+                        "Testing" => performanceProfiles.Testing,
+                        "Production" => performanceProfiles.Production,
+                        "HighLoad" => performanceProfiles.HighLoad,
+                        "Cloudflare" => performanceProfiles.Cloudflare,
+                        _ => null
+                    };
+
+                    var effectivePartitioningConfig = partitioningConfig.GetEffectivePartitioningConfig(activeProfile);
+                    var effectiveLoadBalancingConfig = loadBalancingConfig.GetEffectiveLoadBalancingConfig(activeProfile);
+                    var effectiveChannelsConfig = channelsConfig.GetEffectiveChannelsConfig(activeProfile);
+
+                    var config = new RequestProcessorConfiguration
+                    {
+                        BasePartitions = effectivePartitioningConfig.BasePartitions == 0
+                            ? Math.Max(Environment.ProcessorCount, effectivePartitioningConfig.MinPartitions)
+                            : effectivePartitioningConfig.BasePartitions,
+                        MaxQueueDepthPerPartition = effectivePartitioningConfig.MaxQueueDepthPerPartition,
+                        EnableProcessingLogs = effectivePartitioningConfig.EnableProcessingLogs,
+                        EnableDetailedMetrics = effectivePartitioningConfig.EnableDetailedMetrics,
+                        RequestTimeout = TimeSpan.FromSeconds(effectivePartitioningConfig.RequestTimeoutSeconds)
+                    };
+
+                    logger.LogInformation($"[CONFIG] Active Performance Profile: {activeProfileName}");
+                    logger.LogInformation($"[CONFIG] Effective BasePartitions: {config.BasePartitions}");
+                    logger.LogInformation($"[CONFIG] Effective MaxQueueDepthPerPartition: {config.MaxQueueDepthPerPartition}");
+                    logger.LogInformation($"[CONFIG] Effective RequestTimeout: {config.RequestTimeout.TotalSeconds}s");
+                    logger.LogInformation($"[CONFIG] Circuit Breaker Error Threshold: {effectiveLoadBalancingConfig.CircuitBreaker.ErrorThresholdPercentage}%");
+
+                    return new LoadBalancedPartitionedRequestProcessor(logger, config);
+                });
+
+                services.AddSingleton<IHttpRouter, HttpRouter>();
+                services.AddSingleton<HttpRouter>();
+
+                if (serverConfig.EnableRequestTracing)
+                    services.AddSingleton<RequestTracingMiddleware>();
+                services.AddSingleton<ConcurrencyThrottleMiddleware>();
+                services.AddSingleton<CorsValidationMiddleware>();
+                services.AddSingleton<ResponseCacheMiddleware>();
+                services.AddSingleton<CompressionMiddleware>();
+                services.AddSingleton<LoggingMiddleware>();
+                services.AddSingleton<RateLimitingMiddleware>();
+                services.AddSingleton<ApiKeyMiddleware>();
+                services.AddSingleton<ServiceProviderMiddleware>();
+
+                services.AddRouteHandlers();
+                services.AddHostedService<HttpService.HttpTunnelService>();
+
+                if (connStr != null)
+                {
+                    services.AddDatabasePool(ctx.Configuration, new FastApi_NetCore.Core.Data.Sql.SqlServerConnectionFactory(connStr));
+                }
+
+                configureAdditionalServices?.Invoke(services);
+
+#if ENABLE_CPANEL
+                services.Configure<CpanelConfig>(ctx.Configuration.GetSection("CpanelConfig"));
+                services.AddSingleton<CpanelConfig>(sp =>
+                {
+                    var config = ctx.Configuration.GetSection("CpanelConfig").Get<CpanelConfig>();
+                    return config ?? new CpanelConfig();
+                });
+
+                // Cpanel handler dependencies registered via DI (eliminates the `new` anti-pattern)
+                var cpanelDataPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Core", "Cpanel", "Data");
+                services.AddSingleton(cpanelDataPath);
+                services.AddSingleton<ConcurrentQueue<CpanelEvent>>();
+                services.AddSingleton(sp => new NotificationPublisher(sp.GetRequiredService<ILoggerService>(), 10000));
+                services.AddSingleton(sp => new InMemoryNotificationChannel(10000));
+                services.AddSingleton(sp => new NotificationDispatcher(
+                    sp.GetRequiredService<NotificationPublisher>(),
+                    sp.GetRequiredService<ILoggerService>()));
+                services.AddSingleton<TrafficMetricsService>();
+
+                services.AddSingleton<AuthHandler>();
+                services.AddSingleton<StatusHandler>();
+                services.AddSingleton<TenantHandler>();
+                services.AddSingleton<ContractHandler>();
+                services.AddSingleton<WafHandler>();
+                services.AddSingleton<SettingsHandler>();
+                services.AddSingleton<EventsHandler>();
+                services.AddSingleton<NotificationsConfigHandler>();
+                services.AddSingleton<TrafficHandler>();
+
+                services.AddSingleton<CpanelService>(sp =>
+                {
+                    var config = sp.GetRequiredService<CpanelConfig>();
+                    var logger = sp.GetRequiredService<ILoggerService>();
+                    var tracer = sp.GetRequiredService<ITracer>();
+                    var metrics = sp.GetRequiredService<IMetricsCollector>();
+                    var serviceProvider = sp.GetRequiredService<IServiceProvider>();
+                    return new CpanelService(config, logger, tracer, metrics, serviceProvider);
+                });
+#endif
+            });
+
+        if (useWindowsService)
+            builder.UseWindowsService();
+
+        return builder.Build();
     }
 
 #if ENABLE_CPANEL

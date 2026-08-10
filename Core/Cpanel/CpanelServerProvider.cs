@@ -332,26 +332,7 @@ namespace FastApi_NetCore.Core.Cpanel
 
         public static async Task WriteJsonResponse(HttpListenerResponse response, int statusCode, object? data)
         {
-            response.StatusCode = statusCode;
-            response.ContentType = "application/json; charset=utf-8";
-            response.Headers["Cache-Control"] = "no-cache";
-
-            if (data != null)
-            {
-                var options = new global::System.Text.Json.JsonSerializerOptions
-                {
-                    PropertyNamingPolicy = global::System.Text.Json.JsonNamingPolicy.CamelCase,
-                    DefaultIgnoreCondition = global::System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
-                };
-                var json = global::System.Text.Json.JsonSerializer.Serialize(data, options);
-                var bytes = Encoding.UTF8.GetBytes(json);
-                response.ContentLength64 = bytes.Length;
-                await response.OutputStream.WriteAsync(bytes);
-            }
-            else
-            {
-                response.ContentLength64 = 0;
-            }
+            await CpanelResponseWriter.WriteJsonResponse(response, statusCode, data);
         }
 
         public void Dispose()

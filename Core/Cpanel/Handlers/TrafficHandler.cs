@@ -24,13 +24,6 @@ namespace FastApi_NetCore.Core.Cpanel.Handlers
         private readonly TrafficMetricsService _metricsService;
         private readonly ConcurrentDictionary<string, SseClient> _sseClients = new();
 
-        private static readonly JsonSerializerOptions JsonOptions = new()
-        {
-            PropertyNameCaseInsensitive = true,
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-        };
-
         private static long _requestIdCounter;
 
         public TrafficHandler(
@@ -318,21 +311,7 @@ namespace FastApi_NetCore.Core.Cpanel.Handlers
 
         public static async Task WriteJsonResponse(HttpListenerResponse response, int statusCode, object? data)
         {
-            response.StatusCode = statusCode;
-            response.ContentType = "application/json; charset=utf-8";
-            response.Headers["Cache-Control"] = "no-cache";
-
-            if (data != null)
-            {
-                var json = JsonSerializer.Serialize(data, JsonOptions);
-                var bytes = Encoding.UTF8.GetBytes(json);
-                response.ContentLength64 = bytes.Length;
-                await response.OutputStream.WriteAsync(bytes);
-            }
-            else
-            {
-                response.ContentLength64 = 0;
-            }
+            await CpanelResponseWriter.WriteJsonResponse(response, statusCode, data);
         }
 
         private class SseClient

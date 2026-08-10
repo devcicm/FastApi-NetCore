@@ -18,6 +18,12 @@ namespace FastApi_NetCore.Handlers.Demo.Development
     [RateLimit(100, 60)] // GLOBAL: 100 requests per minute for demo endpoints
     internal class HelloWorldHandlers
     {
+        private readonly BaseApiHandler _baseApiHandler;
+
+        public HelloWorldHandlers(BaseApiHandler baseApiHandler)
+        {
+            _baseApiHandler = baseApiHandler;
+        }
 
         /// <summary>
         /// Simple Hello World endpoint - GET
@@ -26,9 +32,9 @@ namespace FastApi_NetCore.Handlers.Demo.Development
         [RouteConfiguration("/hello", HttpMethodType.GET)]
         internal async Task HelloWorld(HttpListenerContext context)
         {
-            await BaseApiHandler.ExecuteWithErrorHandling(context, async () =>
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
-                BaseApiHandler.LogHandlerExecution("HelloWorld", context);
+                _baseApiHandler.LogHandlerExecution("HelloWorld", context);
                 
                 var data = new
                 {
@@ -36,7 +42,7 @@ namespace FastApi_NetCore.Handlers.Demo.Development
                     Language = "Spanish"
                 };
                 
-                await BaseApiHandler.SendResponseAsync(context, data, "¡Hola Mundo!", "Simple Hello World demonstration endpoint");
+                await _baseApiHandler.SendResponseAsync(context, data, "¡Hola Mundo!", "Simple Hello World demonstration endpoint");
             }, "HelloWorld");
         }
 
@@ -48,9 +54,9 @@ namespace FastApi_NetCore.Handlers.Demo.Development
         [RouteConfiguration("/hello/personal", HttpMethodType.GET)]
         internal async Task PersonalizedHello(HttpListenerContext context)
         {
-            await BaseApiHandler.ExecuteWithErrorHandling(context, async () =>
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
-                BaseApiHandler.LogHandlerExecution("PersonalizedHello", context);
+                _baseApiHandler.LogHandlerExecution("PersonalizedHello", context);
                 
                 // Use centralized parameter validation for query parameter
                 var queryParams = context.Request.QueryString;
@@ -75,7 +81,7 @@ namespace FastApi_NetCore.Handlers.Demo.Development
                     }
                 };
                 
-                await BaseApiHandler.SendResponseAsync(context, data, $"¡Hola {name}!", "Personalized Hello World endpoint with query parameter support");
+                await _baseApiHandler.SendResponseAsync(context, data, $"¡Hola {name}!", "Personalized Hello World endpoint with query parameter support");
             }, "PersonalizedHello");
         }
 
@@ -86,9 +92,9 @@ namespace FastApi_NetCore.Handlers.Demo.Development
         [RouteConfiguration("/hello/post", HttpMethodType.POST)]
         internal async Task HelloWorldPost(HttpListenerContext context)
         {
-            await BaseApiHandler.ExecuteWithErrorHandling(context, async () =>
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
-                BaseApiHandler.LogHandlerExecution("HelloWorldPost", context);
+                _baseApiHandler.LogHandlerExecution("HelloWorldPost", context);
                 
                 string name = "Amigo";
                 string message = "";
@@ -153,7 +159,7 @@ namespace FastApi_NetCore.Handlers.Demo.Development
                     }
                 };
                 
-                await BaseApiHandler.SendResponseAsync(context, data, $"¡Hola {name}!", "Hello World endpoint that accepts POST data");
+                await _baseApiHandler.SendResponseAsync(context, data, $"¡Hola {name}!", "Hello World endpoint that accepts POST data");
             }, "HelloWorldPost");
         }
     }

@@ -29,9 +29,32 @@ namespace FastApi_NetCore.Features.Routing
 
         internal static IEnumerable<Type> FindAllHandlerTypes()
         {
-            return AppDomain.CurrentDomain.GetAssemblies()
-                .SelectMany(a => a.GetTypes())
-                .Where(t => t.IsClass && !t.IsAbstract && IsHandlerType(t));
+            var types = new List<Type>();
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type[]? loadedTypes = null;
+                try
+                {
+                    loadedTypes = assembly.GetTypes();
+                }
+                catch (ReflectionTypeLoadException ex)
+                {
+                    loadedTypes = ex.Types.Where(t => t != null).ToArray();
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (loadedTypes == null) continue;
+
+                foreach (var t in loadedTypes)
+                {
+                    if (t != null && t.IsClass && !t.IsAbstract && IsHandlerType(t))
+                        types.Add(t);
+                }
+            }
+            return types;
         }
 
         private static bool IsHandlerType(Type t)
@@ -66,13 +89,18 @@ namespace FastApi_NetCore.Features.Routing
 
         public Task StartAsync(CancellationToken cancellationToken)
         {
+            Console.WriteLine("[RouteReg] RouteRegistrationInitializer starting...");
+            Console.WriteLine($"[RouteReg] Loaded assemblies: {string.Join(", ", AppDomain.CurrentDomain.GetAssemblies().Select(a => a.FullName.Split(',')[0]))}");
+
             using var scope = _provider.CreateScope();
 
-            // First, apply hierarchical policy resolution before route registration
             var policyResolver = scope.ServiceProvider.GetRequiredService<HierarchicalPolicyResolver>();
             policyResolver.ApplyHierarchicalPolicies();
 
-            var handlerTypes = RouteServiceCollectionExtensions.FindAllHandlerTypes();
+            var handlerTypes = RouteServiceCollectionExtensions.FindAllHandlerTypes().ToList();
+            Console.WriteLine($"[RouteReg] Found {handlerTypes.Count} handler types:");
+            foreach (var ht in handlerTypes)
+                Console.WriteLine($"[RouteReg]   - {ht.FullName}");
 
             foreach (var handlerType in handlerTypes)
             {
@@ -83,6 +111,7 @@ namespace FastApi_NetCore.Features.Routing
                     httpRouter.AutoRegisterStreamingRoutes(instance);
                 }
             }
+            Console.WriteLine("[RouteReg] Route registration completed.");
             return Task.CompletedTask;
         }
 

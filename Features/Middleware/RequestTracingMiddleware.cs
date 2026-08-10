@@ -330,13 +330,18 @@ namespace FastApi_NetCore.Features.Middleware
             return ImportantHeaders.Contains(headerName);
         }
 
-        private async void CleanupCompletedTraces(object? state)
+        private void CleanupCompletedTraces(object? state)
+        {
+            _ = CleanupTracesCoreAsync();
+        }
+
+        private async Task CleanupTracesCoreAsync()
         {
             try
             {
                 // Use a short timeout for cleanup operations
                 using var cleanupCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                
+
                 await ExecuteWithTimeoutAsync(async (cancellationToken) =>
                 {
                     var cutoff = DateTime.UtcNow.AddMinutes(-30); // Mantener trazas por 30 minutos

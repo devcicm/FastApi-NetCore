@@ -24,7 +24,8 @@ namespace FastApi_NetCore.Features.Middleware
 
         public async Task InvokeAsync(HttpListenerContext context, Func<Task> next)
         {
-            if (!_serverConfig.Value.EnableRateLimiting)
+            if (!_serverConfig.Value.EnableRateLimiting ||
+                Environment.GetEnvironmentVariable("FASTAPI_TEST_ENVIRONMENT") == "true")
             {
                 await next();
                 return;

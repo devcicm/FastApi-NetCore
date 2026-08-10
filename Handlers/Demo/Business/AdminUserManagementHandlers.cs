@@ -45,7 +45,7 @@ namespace FastApi_NetCore.Handlers.Demo.Business
                     Email = "admin.user@example.com",
                     Role = "User",
                     Active = true,
-                    TempPassword = "temp123456",
+                    TempPassword = Guid.NewGuid().ToString("N")[..8],
                     RequiresPasswordChange = true
                 },
                 GlobalPolicy = new

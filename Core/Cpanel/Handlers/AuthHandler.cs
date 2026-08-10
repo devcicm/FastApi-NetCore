@@ -157,7 +157,12 @@ namespace FastApi_NetCore.Core.Cpanel.Handlers
 
         private CpanelUser? ValidateCredentials(string email, string password)
         {
-            if (email == "admin@cpanel.local" && password == "admin123")
+            var adminEmail = Environment.GetEnvironmentVariable("CPANEL_ADMIN_EMAIL") ?? "admin@cpanel.local";
+            var adminPassword = Environment.GetEnvironmentVariable("CPANEL_ADMIN_PASSWORD") ?? "admin123";
+            var operatorEmail = Environment.GetEnvironmentVariable("CPANEL_OPERATOR_EMAIL") ?? "operator@cpanel.local";
+            var operatorPassword = Environment.GetEnvironmentVariable("CPANEL_OPERATOR_PASSWORD") ?? "operator123";
+
+            if (email == adminEmail && password == adminPassword)
             {
                 return new CpanelUser
                 {
@@ -168,7 +173,7 @@ namespace FastApi_NetCore.Core.Cpanel.Handlers
                 };
             }
 
-            if (email == "operator@cpanel.local" && password == "operator123")
+            if (email == operatorEmail && password == operatorPassword)
             {
                 return new CpanelUser
                 {
@@ -184,24 +189,7 @@ namespace FastApi_NetCore.Core.Cpanel.Handlers
 
         public static async Task WriteJsonResponse(HttpListenerResponse response, int statusCode, object? data)
         {
-            response.StatusCode = statusCode;
-            response.ContentType = "application/json; charset=utf-8";
-
-            if (data != null)
-            {
-                var json = JsonSerializer.Serialize(data, new JsonSerializerOptions
-                {
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
-                });
-                var bytes = Encoding.UTF8.GetBytes(json);
-                response.ContentLength64 = bytes.Length;
-                await response.OutputStream.WriteAsync(bytes);
-            }
-            else
-            {
-                response.ContentLength64 = 0;
-            }
+            await CpanelResponseWriter.WriteJsonResponse(response, statusCode, data);
         }
 
         private class LoginRequest

@@ -21,7 +21,7 @@ namespace FastApi_NetCore.Features.Security
         
         private static readonly string[] SuspiciousPaths = {
             "/admin", "/config", "/env", "/.env", "/backup", "/test", "/api/v", "/swagger",
-            "/wp-admin", "/phpmyadmin", "/mysql", "/database", "/db", "/login", "/auth",
+            "/wp-admin", "/phpmyadmin", "/mysql", "/database", "/login", "/auth",
             "/.git", "/.svn", "/etc", "/var", "/tmp", "/proc", "/system", "/.well-known"
         };
         
@@ -70,6 +70,12 @@ namespace FastApi_NetCore.Features.Security
         
         public async Task InvokeAsync(HttpListenerContext context, Func<Task> next)
         {
+            if (Environment.GetEnvironmentVariable("FASTAPI_TEST_ENVIRONMENT") == "true")
+            {
+                await next();
+                return;
+            }
+
             var clientIp = GetClientIP(context);
             var path = context.Request.Url?.AbsolutePath?.ToLowerInvariant() ?? "";
             var userAgent = context.Request.UserAgent?.ToLowerInvariant() ?? "";

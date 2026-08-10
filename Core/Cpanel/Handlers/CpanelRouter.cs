@@ -340,24 +340,7 @@ namespace FastApi_NetCore.Core.Cpanel.Handlers
 
         private static async Task WriteJsonResponse(HttpListenerResponse response, int statusCode, object? data)
         {
-            response.StatusCode = statusCode;
-            response.ContentType = "application/json; charset=utf-8";
-
-            if (data != null)
-            {
-                var json = System.Text.Json.JsonSerializer.Serialize(data, new System.Text.Json.JsonSerializerOptions
-                {
-                    PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
-                    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
-                });
-                var bytes = Encoding.UTF8.GetBytes(json);
-                response.ContentLength64 = bytes.Length;
-                await response.OutputStream.WriteAsync(bytes);
-            }
-            else
-            {
-                response.ContentLength64 = 0;
-            }
+            await CpanelResponseWriter.WriteJsonResponse(response, statusCode, data);
         }
 
         private class SseClient

@@ -13,6 +13,7 @@ namespace FastApi_NetCore.Core.Configuration
     public class ConfigurationManager
     {
         private readonly IConfiguration _configuration;
+        public IConfiguration Configuration => _configuration;
 
         private static readonly string[] ConfigSearchPaths = new[]
         {
@@ -40,7 +41,7 @@ namespace FastApi_NetCore.Core.Configuration
                     var baseDir = Path.GetDirectoryName(foundPath) ?? AppContext.BaseDirectory;
                     builder.SetBasePath(baseDir);
                     builder.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
-                    
+
                     configurationSource = "PHYSICAL FILE";
                     configurationPath = foundPath;
 
@@ -82,6 +83,11 @@ namespace FastApi_NetCore.Core.Configuration
             }
         }
 
+        public ConfigurationManager(IConfiguration configuration)
+        {
+            _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        }
+
         private static (string? FoundPath, List<string> SearchedPaths) FindConfigFile(string fileName)
         {
             var searchedPaths = new List<string>();
@@ -104,26 +110,29 @@ namespace FastApi_NetCore.Core.Configuration
 
         public void ConfigureServices(IServiceCollection services)
         {
-            // Configurar las opciones usando el sistema de configuración de .NET Core
-            services.Configure<ServerConfig>(_configuration.GetSection("ServerConfig"));
-            services.Configure<RateLimitConfig>(_configuration.GetSection("RateLimitConfig"));
-            services.Configure<ApiKeyConfig>(_configuration.GetSection("ApiKeyConfig"));
-            services.Configure<UsersConfig>(_configuration.GetSection("UsersConfig"));
-            services.Configure<DemoConfig>(_configuration.GetSection("DemoConfig"));
-            services.Configure<CredentialConfig>(_configuration.GetSection("CredentialConfig"));
+            ConfigureServices(services, _configuration);
+        }
 
-            // Configurar el logger particionado con alta concurrencia
+        public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+        {
+            var config = configuration ?? _configuration;
+
+            services.Configure<ServerConfig>(config.GetSection("ServerConfig"));
+            services.Configure<RateLimitConfig>(config.GetSection("RateLimitConfig"));
+            services.Configure<ApiKeyConfig>(config.GetSection("ApiKeyConfig"));
+            services.Configure<UsersConfig>(config.GetSection("UsersConfig"));
+            services.Configure<DemoConfig>(config.GetSection("DemoConfig"));
+            services.Configure<CredentialConfig>(config.GetSection("CredentialConfig"));
+
             services.AddSingleton<ILoggerService>(provider =>
             {
-                var config = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<ServerConfig>>();
-                return new PartitionedAsyncLoggerService(config,
-                    partitionCount: 6,     // 6 partitions para alta concurrencia
-                    channelCapacity: 1500  // 9,000 mensajes totales (6 * 1500)
-                );
+                var serverConfig = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<ServerConfig>>();
+                return new PartitionedAsyncLoggerService(serverConfig,
+                    partitionCount: 6,
+                    channelCapacity: 1500);
             });
 
-            // Registrar el ConfigurationManager como singleton
-            services.AddSingleton<ConfigurationManager>();
+            services.AddSingleton<ConfigurationManager>(sp => this);
         }
 
         public T GetSection<T>(string sectionName) where T : new()

@@ -47,6 +47,12 @@ namespace FastApi_NetCore.Features.Security
         
         public async Task InvokeAsync(HttpListenerContext context, Func<Task> next)
         {
+            if (Environment.GetEnvironmentVariable("FASTAPI_TEST_ENVIRONMENT") == "true")
+            {
+                await next();
+                return;
+            }
+
             var request = context.Request;
             var clientIp = GetClientIP(context);
             

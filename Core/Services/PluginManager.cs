@@ -311,9 +311,14 @@ namespace FastApi_NetCore.Core.Services
                     // Shutdown todos los plugins
                     var shutdownTasks = _loadedPlugins.Values
                         .Where(p => p.IsEnabled)
-                        .Select(p => p.ShutdownAsync());
+                        .Select(p => p.ShutdownAsync())
+                        .ToArray();
 
-                    Task.WaitAll(shutdownTasks.ToArray(), TimeSpan.FromSeconds(30));
+                    var allShutdown = Task.WaitAll(shutdownTasks, TimeSpan.FromSeconds(30));
+                    if (!allShutdown)
+                    {
+                        _logger.LogWarning("[PLUGIN-MANAGER] Plugin shutdown timed out after 30s");
+                    }
 
                     _loadedPlugins.Clear();
                     _pluginAssemblies.Clear();

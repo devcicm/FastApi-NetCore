@@ -5,7 +5,7 @@ using FastApi_NetCore.Core.Interfaces.Observability;
 using FastApi_NetCore.Core.Notifications;
 using FastApi_NetCore.Core.Services;
 using FastApi_NetCore.Features.Logging;
-using FastApi_NetCore.Features.RateLimit;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System;
 using System.Collections.Generic;
@@ -91,9 +91,9 @@ namespace FastApi_NetCore.Core.Cpanel
                 _logger.LogInformation("[CPANEL] Starting CPanel service...");
                 _cts = new CancellationTokenSource();
 
-                _publisher = new NotificationPublisher(_logger, 10000);
-                _inMemoryChannel = new InMemoryNotificationChannel(10000);
-                _dispatcher = new NotificationDispatcher(_publisher, _logger);
+                _publisher = _serviceProvider.GetRequiredService<NotificationPublisher>();
+                _inMemoryChannel = _serviceProvider.GetRequiredService<InMemoryNotificationChannel>();
+                _dispatcher = _serviceProvider.GetRequiredService<NotificationDispatcher>();
 
                 var consoleChannel = new ConsoleNotificationChannel(_logger);
                 consoleChannel.Configure(new ChannelConfig
@@ -127,21 +127,20 @@ namespace FastApi_NetCore.Core.Cpanel
 
                 _dispatcher.Start();
 
-                var authHandler = new AuthHandler(_logger, _config);
-                var statusHandler = new StatusHandler(_logger, new System.Collections.Concurrent.ConcurrentQueue<CpanelEvent>());
-                var tenantHandler = new TenantHandler(_logger, _dataPath);
-                var contractHandler = new ContractHandler(_logger, _dataPath);
-                var wafHandler = new WafHandler(_logger, _dataPath);
-                var settingsHandler = new SettingsHandler(_logger, _dataPath);
+                var authHandler = _serviceProvider.GetRequiredService<AuthHandler>();
+                var statusHandler = _serviceProvider.GetRequiredService<StatusHandler>();
+                var tenantHandler = _serviceProvider.GetRequiredService<TenantHandler>();
+                var contractHandler = _serviceProvider.GetRequiredService<ContractHandler>();
+                var wafHandler = _serviceProvider.GetRequiredService<WafHandler>();
+                var settingsHandler = _serviceProvider.GetRequiredService<SettingsHandler>();
 
-                _eventsHandler = new EventsHandler(_logger, _dataPath, _publisher, _metrics, _tracer);
+                _eventsHandler = _serviceProvider.GetRequiredService<EventsHandler>();
                 _ = _eventsHandler.StartInMemoryChannelProcessor(_cts.Token);
 
-                var notificationsConfigHandler = new NotificationsConfigHandler(_logger, _dataPath, _dispatcher);
+                var notificationsConfigHandler = _serviceProvider.GetRequiredService<NotificationsConfigHandler>();
 
-                _trafficMetricsService = new TrafficMetricsService(_logger);
-                var rateLimitService = _serviceProvider.GetService(typeof(IRateLimitService)) as IRateLimitService ?? new NullRateLimitService();
-                _trafficHandler = new TrafficHandler(_logger, rateLimitService, _trafficMetricsService);
+                _trafficMetricsService = _serviceProvider.GetRequiredService<TrafficMetricsService>();
+                _trafficHandler = _serviceProvider.GetRequiredService<TrafficHandler>();
 
                 var router = new CpanelRouter(
                     _logger,

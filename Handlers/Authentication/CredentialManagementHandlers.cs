@@ -1,6 +1,7 @@
 using FastApi_NetCore.Core.Attributes;
 using FastApi_NetCore.Core.Configuration;
 using FastApi_NetCore.Core.Extensions;
+using FastApi_NetCore.Core.Handlers;
 using FastApi_NetCore.Core.Interfaces;
 using Microsoft.Extensions.Options;
 using System.Net;
@@ -14,10 +15,23 @@ namespace FastApi_NetCore.Handlers.Authentication
     public class CredentialManagementHandlers
     {
         private readonly DemoConfig _demoConfig;
+        private readonly BaseApiHandler _baseApiHandler;
+        private readonly IHttpResponseHandler _responseHandler;
+        private readonly ICredentialService _credentialService;
+        private readonly ILoggerService _logger;
 
-        public CredentialManagementHandlers(IOptions<DemoConfig> demoConfig)
+        public CredentialManagementHandlers(
+            IOptions<DemoConfig> demoConfig,
+            BaseApiHandler baseApiHandler,
+            IHttpResponseHandler responseHandler,
+            ICredentialService credentialService,
+            ILoggerService logger)
         {
             _demoConfig = demoConfig.Value;
+            _baseApiHandler = baseApiHandler;
+            _responseHandler = responseHandler;
+            _credentialService = credentialService;
+            _logger = logger;
         }
 
         #region Authentication Endpoints
@@ -29,33 +43,29 @@ namespace FastApi_NetCore.Handlers.Authentication
         [RouteConfiguration("/auth/login", HttpMethodType.POST)]
         public async Task AuthenticateUser(HttpListenerContext context)
         {
-            var responseHandler = context.GetService<IHttpResponseHandler>();
-            var credentialService = context.GetService<ICredentialService>();
-            var logger = context.GetService<ILoggerService>();
-
-            try
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
                 // Leer datos de login
                 var loginRequest = await context.GetModelAsync<LoginRequest>();
-                
+
                 if (loginRequest == null || string.IsNullOrEmpty(loginRequest.Username) || string.IsNullOrEmpty(loginRequest.Password))
                 {
-                    await responseHandler.SendErrorAsync(context, "Username and password are required", HttpStatusCode.BadRequest);
+                    await _baseApiHandler.SendErrorAsync(context, "Username and password are required", HttpStatusCode.BadRequest);
                     return;
                 }
 
                 // Validar credenciales usando DemoConfig
-                var user = await ValidateUserCredentials(loginRequest.Username, loginRequest.Password, logger);
+                var user = await ValidateUserCredentials(loginRequest.Username, loginRequest.Password);
                 if (user == null)
                 {
-                    logger.LogWarning($"[AUTH] Failed login attempt for user: {loginRequest.Username}");
-                    await responseHandler.SendErrorAsync(context, "Invalid credentials", HttpStatusCode.Unauthorized);
+                    _logger.LogWarning($"[AUTH] Failed login attempt for user: {loginRequest.Username}");
+                    await _baseApiHandler.SendErrorAsync(context, "Invalid credentials", HttpStatusCode.Unauthorized);
                     return;
                 }
 
                 // Generar tokens
-                var jwtToken = credentialService.GenerateJwtToken(user.UserId, user.Roles, user.AdditionalClaims);
-                var refreshToken = credentialService.GenerateRefreshToken(user.UserId);
+                var jwtToken = _credentialService.GenerateJwtToken(user.UserId, user.Roles, user.AdditionalClaims);
+                var refreshToken = _credentialService.GenerateRefreshToken(user.UserId);
 
                 var response = new AuthenticationResponse
                 {
@@ -72,14 +82,9 @@ namespace FastApi_NetCore.Handlers.Authentication
                     }
                 };
 
-                logger.LogInformation($"[AUTH] User '{loginRequest.Username}' authenticated successfully");
-                await responseHandler.SendAsync(context, response, true);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError($"[AUTH] Error during authentication: {ex.Message}");
-                await responseHandler.SendErrorAsync(context, "Authentication failed", HttpStatusCode.InternalServerError);
-            }
+                _logger.LogInformation($"[AUTH] User '{loginRequest.Username}' authenticated successfully");
+                await _responseHandler.SendAsync(context, response, true);
+            }, "AuthenticateUser");
         }
 
         /// <summary>
@@ -89,25 +94,21 @@ namespace FastApi_NetCore.Handlers.Authentication
         [RouteConfiguration("/auth/refresh", HttpMethodType.POST)]
         public async Task RefreshToken(HttpListenerContext context)
         {
-            var responseHandler = context.GetService<IHttpResponseHandler>();
-            var credentialService = context.GetService<ICredentialService>();
-            var logger = context.GetService<ILoggerService>();
-
-            try
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
                 var refreshRequest = await context.GetModelAsync<RefreshTokenRequest>();
-                
+
                 if (refreshRequest == null || string.IsNullOrEmpty(refreshRequest.RefreshToken))
                 {
-                    await responseHandler.SendErrorAsync(context, "Refresh token is required", HttpStatusCode.BadRequest);
+                    await _baseApiHandler.SendErrorAsync(context, "Refresh token is required", HttpStatusCode.BadRequest);
                     return;
                 }
 
-                var result = await credentialService.RefreshTokenAsync(refreshRequest.RefreshToken);
+                var result = await _credentialService.RefreshTokenAsync(refreshRequest.RefreshToken);
                 if (result == null)
                 {
-                    logger.LogWarning("[AUTH] Invalid or expired refresh token used");
-                    await responseHandler.SendErrorAsync(context, "Invalid or expired refresh token", HttpStatusCode.Unauthorized);
+                    _logger.LogWarning("[AUTH] Invalid or expired refresh token used");
+                    await _baseApiHandler.SendErrorAsync(context, "Invalid or expired refresh token", HttpStatusCode.Unauthorized);
                     return;
                 }
 
@@ -119,14 +120,9 @@ namespace FastApi_NetCore.Handlers.Authentication
                     ExpiresIn = 3600
                 };
 
-                logger.LogInformation("[AUTH] Tokens refreshed successfully");
-                await responseHandler.SendAsync(context, response, true);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError($"[AUTH] Error refreshing token: {ex.Message}");
-                await responseHandler.SendErrorAsync(context, "Token refresh failed", HttpStatusCode.InternalServerError);
-            }
+                _logger.LogInformation("[AUTH] Tokens refreshed successfully");
+                await _responseHandler.SendAsync(context, response, true);
+            }, "RefreshToken");
         }
 
         /// <summary>
@@ -137,29 +133,20 @@ namespace FastApi_NetCore.Handlers.Authentication
         [Authorize]
         public async Task Logout(HttpListenerContext context)
         {
-            var responseHandler = context.GetService<IHttpResponseHandler>();
-            var credentialService = context.GetService<ICredentialService>();
-            var logger = context.GetService<ILoggerService>();
-
-            try
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
                 var logoutRequest = await context.GetModelAsync<LogoutRequest>();
-                
+
                 if (logoutRequest?.RefreshToken != null)
                 {
-                    await credentialService.RevokeRefreshTokenAsync(logoutRequest.RefreshToken);
+                    await _credentialService.RevokeRefreshTokenAsync(logoutRequest.RefreshToken);
                 }
 
                 var userId = context.User?.Identity?.Name ?? "Unknown";
-                logger.LogInformation($"[AUTH] User '{userId}' logged out successfully");
-                
-                await responseHandler.SendAsync(context, new { message = "Logged out successfully" }, true);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError($"[AUTH] Error during logout: {ex.Message}");
-                await responseHandler.SendErrorAsync(context, "Logout failed", HttpStatusCode.InternalServerError);
-            }
+                _logger.LogInformation($"[AUTH] User '{userId}' logged out successfully");
+
+                await _responseHandler.SendAsync(context, new { message = "Logged out successfully" }, true);
+            }, "Logout");
         }
 
         #endregion
@@ -174,29 +161,29 @@ namespace FastApi_NetCore.Handlers.Authentication
         [Authorize]
         public async Task GenerateApiKey(HttpListenerContext context)
         {
-            var responseHandler = context.GetService<IHttpResponseHandler>();
-            var credentialService = context.GetService<ICredentialService>();
-            var logger = context.GetService<ILoggerService>();
-
-            try
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
                 var request = await context.GetModelAsync<CreateApiKeyRequest>();
-                
+
                 if (request == null || string.IsNullOrEmpty(request.Name))
                 {
-                    await responseHandler.SendErrorAsync(context, "API Key name is required", HttpStatusCode.BadRequest);
+                    await _baseApiHandler.SendErrorAsync(context, "API Key name is required", HttpStatusCode.BadRequest);
                     return;
                 }
 
                 var userId = context.User?.Identity?.Name;
                 if (string.IsNullOrEmpty(userId))
                 {
-                    await responseHandler.SendErrorAsync(context, "User not authenticated", HttpStatusCode.Unauthorized);
+                    await _baseApiHandler.SendErrorAsync(context, "User not authenticated", HttpStatusCode.Unauthorized);
                     return;
                 }
 
                 var roles = request.Roles ?? new[] { "User" };
-                var apiKey = await credentialService.GenerateApiKeyAsync(userId, request.Name, roles, request.ExpirationDays);
+                var apiKey = await GenerateApiKeyWithLimitHandlingAsync(context, userId, request.Name, roles, request.ExpirationDays);
+                if (apiKey == null)
+                {
+                    return;
+                }
 
                 var response = new CreateApiKeyResponse
                 {
@@ -207,15 +194,9 @@ namespace FastApi_NetCore.Handlers.Authentication
                     CreatedAt = DateTime.UtcNow
                 };
 
-                logger.LogInformation($"[AUTH] API Key '{request.Name}' generated for user '{userId}'");
-                await responseHandler.SendAsync(context, response, true);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError($"[AUTH] Error generating API Key: {ex.Message}");
-                await responseHandler.SendErrorAsync(context, ex.Message.Contains("limit") ? ex.Message : "API Key generation failed", 
-                    ex.Message.Contains("limit") ? HttpStatusCode.BadRequest : HttpStatusCode.InternalServerError);
-            }
+                _logger.LogInformation($"[AUTH] API Key '{request.Name}' generated for user '{userId}'");
+                await _responseHandler.SendAsync(context, response, true);
+            }, "GenerateApiKey");
         }
 
         /// <summary>
@@ -226,21 +207,17 @@ namespace FastApi_NetCore.Handlers.Authentication
         [Authorize]
         public async Task GetUserApiKeys(HttpListenerContext context)
         {
-            var responseHandler = context.GetService<IHttpResponseHandler>();
-            var credentialService = context.GetService<ICredentialService>();
-            var logger = context.GetService<ILoggerService>();
-
-            try
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
                 var userId = context.User?.Identity?.Name;
                 if (string.IsNullOrEmpty(userId))
                 {
-                    await responseHandler.SendErrorAsync(context, "User not authenticated", HttpStatusCode.Unauthorized);
+                    await _baseApiHandler.SendErrorAsync(context, "User not authenticated", HttpStatusCode.Unauthorized);
                     return;
                 }
 
-                var apiKeys = await credentialService.GetUserApiKeysAsync(userId);
-                
+                var apiKeys = await _credentialService.GetUserApiKeysAsync(userId);
+
                 var response = new GetApiKeysResponse
                 {
                     ApiKeys = apiKeys.Select(ak => new ApiKeyResponseItem
@@ -256,13 +233,8 @@ namespace FastApi_NetCore.Handlers.Authentication
                     }).ToList()
                 };
 
-                await responseHandler.SendAsync(context, response, true);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError($"[AUTH] Error retrieving API Keys: {ex.Message}");
-                await responseHandler.SendErrorAsync(context, "Failed to retrieve API Keys", HttpStatusCode.InternalServerError);
-            }
+                await _responseHandler.SendAsync(context, response, true);
+            }, "GetUserApiKeys");
         }
 
         /// <summary>
@@ -273,35 +245,26 @@ namespace FastApi_NetCore.Handlers.Authentication
         [Authorize]
         public async Task RevokeApiKey(HttpListenerContext context)
         {
-            var responseHandler = context.GetService<IHttpResponseHandler>();
-            var credentialService = context.GetService<ICredentialService>();
-            var logger = context.GetService<ILoggerService>();
-
-            try
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
                 var request = await context.GetModelAsync<RevokeApiKeyRequest>();
-                
+
                 if (request == null || string.IsNullOrEmpty(request.ApiKey))
                 {
-                    await responseHandler.SendErrorAsync(context, "API Key is required", HttpStatusCode.BadRequest);
+                    await _baseApiHandler.SendErrorAsync(context, "API Key is required", HttpStatusCode.BadRequest);
                     return;
                 }
 
-                var success = await credentialService.RevokeApiKeyAsync(request.ApiKey);
+                var success = await _credentialService.RevokeApiKeyAsync(request.ApiKey);
                 if (!success)
                 {
-                    await responseHandler.SendErrorAsync(context, "API Key not found or already revoked", HttpStatusCode.NotFound);
+                    await _baseApiHandler.SendErrorAsync(context, "API Key not found or already revoked", HttpStatusCode.NotFound);
                     return;
                 }
 
-                logger.LogInformation($"[AUTH] API Key revoked successfully");
-                await responseHandler.SendAsync(context, new { message = "API Key revoked successfully" }, true);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError($"[AUTH] Error revoking API Key: {ex.Message}");
-                await responseHandler.SendErrorAsync(context, "Failed to revoke API Key", HttpStatusCode.InternalServerError);
-            }
+                _logger.LogInformation($"[AUTH] API Key revoked successfully");
+                await _responseHandler.SendAsync(context, new { message = "API Key revoked successfully" }, true);
+            }, "RevokeApiKey");
         }
 
         #endregion
@@ -315,20 +278,17 @@ namespace FastApi_NetCore.Handlers.Authentication
         [RouteConfiguration("/auth/validate-token", HttpMethodType.POST)]
         public async Task ValidateToken(HttpListenerContext context)
         {
-            var responseHandler = context.GetService<IHttpResponseHandler>();
-            var credentialService = context.GetService<ICredentialService>();
-
-            try
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
                 var request = await context.GetModelAsync<ValidateTokenRequest>();
-                
+
                 if (request == null || string.IsNullOrEmpty(request.Token))
                 {
-                    await responseHandler.SendErrorAsync(context, "Token is required", HttpStatusCode.BadRequest);
+                    await _baseApiHandler.SendErrorAsync(context, "Token is required", HttpStatusCode.BadRequest);
                     return;
                 }
 
-                var principal = credentialService.ValidateJwtToken(request.Token);
+                var principal = _credentialService.ValidateJwtToken(request.Token);
                 var isValid = principal != null;
 
                 var response = new ValidateTokenResponse
@@ -339,22 +299,16 @@ namespace FastApi_NetCore.Handlers.Authentication
                     Roles = isValid ? principal!.FindAll("role").Select(c => c.Value).ToArray() : Array.Empty<string>()
                 };
 
-                await responseHandler.SendAsync(context, response, true);
-            }
-            catch (Exception ex)
-            {
-                await responseHandler.SendErrorAsync(context, "Token validation failed", HttpStatusCode.InternalServerError);
-            }
+                await _responseHandler.SendAsync(context, response, true);
+            }, "ValidateToken");
         }
 
         #endregion
 
         #region Helper Methods
 
-        private async Task<UserAuthInfo?> ValidateUserCredentials(string username, string password, ILoggerService logger)
+        private async Task<UserAuthInfo?> ValidateUserCredentials(string username, string password)
         {
-            await Task.Delay(100); // Simular operación de base de datos
-
             if (_demoConfig.Users.TryGetValue(username, out var userConfig))
             {
                 if (userConfig.Password == password)
@@ -375,6 +329,20 @@ namespace FastApi_NetCore.Handlers.Authentication
             }
 
             return null;
+        }
+
+        private async Task<string?> GenerateApiKeyWithLimitHandlingAsync(HttpListenerContext context, string userId, string name, string[] roles, int? expirationDays)
+        {
+            try
+            {
+                return await _credentialService.GenerateApiKeyAsync(userId, name, roles, expirationDays);
+            }
+            catch (Exception ex) when (ex.Message.Contains("limit"))
+            {
+                _logger.LogWarning($"[AUTH] API Key limit reached for user '{userId}': {ex.Message}");
+                await _baseApiHandler.SendErrorAsync(context, ex.Message, HttpStatusCode.BadRequest);
+                return null;
+            }
         }
 
         #endregion

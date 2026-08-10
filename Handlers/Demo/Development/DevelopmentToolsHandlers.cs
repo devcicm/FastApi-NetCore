@@ -17,13 +17,19 @@ namespace FastApi_NetCore.Handlers.Demo.Development
     [RateLimit(1000, 60)] // GLOBAL: High throughput for development tools
     internal class DevelopmentToolsHandlers
     {
+        private readonly BaseApiHandler _baseApiHandler;
+
+        public DevelopmentToolsHandlers(BaseApiHandler baseApiHandler)
+        {
+            _baseApiHandler = baseApiHandler;
+        }
 
         [RouteConfiguration("/dev/ping", HttpMethodType.GET)]
         internal async Task Ping(HttpListenerContext context)
         {
-            await BaseApiHandler.ExecuteWithErrorHandling(context, async () =>
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
-                BaseApiHandler.LogHandlerExecution("Ping", context);
+                _baseApiHandler.LogHandlerExecution("Ping", context);
                 
                 var data = new
                 {
@@ -36,16 +42,16 @@ namespace FastApi_NetCore.Handlers.Demo.Development
                     }
                 };
                 
-                await BaseApiHandler.SendResponseAsync(context, data, "🏓 Ping Response", "Simple ping endpoint for connectivity testing");
+                await _baseApiHandler.SendResponseAsync(context, data, "🏓 Ping Response", "Simple ping endpoint for connectivity testing");
             }, "Ping");
         }
 
         [RouteConfiguration("/dev/echo", HttpMethodType.POST)]
         internal async Task Echo(HttpListenerContext context)
         {
-            await BaseApiHandler.ExecuteWithErrorHandling(context, async () =>
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
-                BaseApiHandler.LogHandlerExecution("Echo", context);
+                _baseApiHandler.LogHandlerExecution("Echo", context);
                 
                 string requestBody = "";
                 if (context.Request.HasEntityBody)
@@ -75,16 +81,16 @@ namespace FastApi_NetCore.Handlers.Demo.Development
                     }
                 };
                 
-                await BaseApiHandler.SendResponseAsync(context, data, "🔊 Echo Response", "Echo back the request data for testing");
+                await _baseApiHandler.SendResponseAsync(context, data, "🔊 Echo Response", "Echo back the request data for testing");
             }, "Echo");
         }
 
         [RouteConfiguration("/dev/headers", HttpMethodType.GET)]
         internal async Task ShowHeaders(HttpListenerContext context)
         {
-            await BaseApiHandler.ExecuteWithErrorHandling(context, async () =>
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
-                BaseApiHandler.LogHandlerExecution("ShowHeaders", context);
+                _baseApiHandler.LogHandlerExecution("ShowHeaders", context);
                 
                 var headers = new Dictionary<string, string>();
                 foreach (string key in context.Request.Headers.AllKeys)
@@ -109,16 +115,16 @@ namespace FastApi_NetCore.Handlers.Demo.Development
                     }
                 };
                 
-                await BaseApiHandler.SendResponseAsync(context, data, "📋 Request Headers Analysis", "Display all HTTP headers received with the request");
+                await _baseApiHandler.SendResponseAsync(context, data, "📋 Request Headers Analysis", "Display all HTTP headers received with the request");
             }, "ShowHeaders");
         }
 
         [RouteConfiguration("/dev/delay/{seconds}", HttpMethodType.GET)]
         internal async Task DelayedResponse(HttpListenerContext context)
         {
-            await BaseApiHandler.ExecuteWithErrorHandling(context, async () =>
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
-                BaseApiHandler.LogHandlerExecution("DelayedResponse", context);
+                _baseApiHandler.LogHandlerExecution("DelayedResponse", context);
                 
                 // Use centralized parameter validation
                 var validation = ParameterValidationService.ValidateDelaySeconds(context.GetRouteParameter("seconds"));
@@ -146,16 +152,16 @@ namespace FastApi_NetCore.Handlers.Demo.Development
                     }
                 };
                 
-                await BaseApiHandler.SendResponseAsync(context, data, "⏱️ Delayed Response", $"Response delayed by {delaySeconds} seconds for testing");
+                await _baseApiHandler.SendResponseAsync(context, data, "⏱️ Delayed Response", $"Response delayed by {delaySeconds} seconds for testing");
             }, "DelayedResponse");
         }
 
         [RouteConfiguration("/dev/status/{code}", HttpMethodType.GET)]
         internal async Task CustomStatusCode(HttpListenerContext context)
         {
-            await BaseApiHandler.ExecuteWithErrorHandling(context, async () =>
+            await _baseApiHandler.ExecuteWithErrorHandling(context, async () =>
             {
-                BaseApiHandler.LogHandlerExecution("CustomStatusCode", context);
+                _baseApiHandler.LogHandlerExecution("CustomStatusCode", context);
                 
                 // Use centralized parameter validation
                 var validation = ParameterValidationService.ValidateStatusCode(context.GetRouteParameter("code"));
@@ -186,7 +192,7 @@ namespace FastApi_NetCore.Handlers.Demo.Development
                     }
                 };
                 
-                await BaseApiHandler.SendResponseAsync(context, data, $"📟 Custom Status Code: {statusCode}", "Return custom HTTP status codes for testing");
+                await _baseApiHandler.SendResponseAsync(context, data, $"📟 Custom Status Code: {statusCode}", "Return custom HTTP status codes for testing");
             }, "CustomStatusCode");
         }
 
