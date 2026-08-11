@@ -80,7 +80,7 @@ namespace FastApi_NetCore.Core.Servers
                 {
                     if (!IPAddress.TryParse(uri.Host, out localIP))
                     {
-                        localIP = Dns.GetHostAddressesAsync(uri.Host).Result[0];
+                        localIP = (await Dns.GetHostAddressesAsync(uri.Host))[0];
                     }
                 }
 
