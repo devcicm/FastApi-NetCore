@@ -86,3 +86,26 @@ y reiniciando el servicio. No usar `git reset --hard` como mecanismo operativo.
 Si se modifico el esquema, restaurar primero desde el backup SQL validado. La
 migracion baseline es aditiva, pero debe compararse con el esquema real antes
 de ejecutarse.
+## Operacion y recuperacion de solicitudes
+
+El consumidor debe tratar `tenantId + resourceKey` como la identidad inmutable
+del recurso. No convertir un error de red en una segunda solicitud con otro
+identificador: la operacion es idempotente por ese par.
+
+| Resultado | Interpretacion | Accion segura |
+| --- | --- | --- |
+| `201 Created` | Recurso nuevo y credencial emitida una vez. | Guardar el secreto solo en un almacen privado; no registrar el body. |
+| `409 Conflict` | El recurso ya existe. | Consultar el inventario del tenant; no intentar crear otra base. |
+| `401` o `403` | Credencial o origen no autorizado. | Revisar archivo de entorno y allowlist, sin imprimir la API key. |
+| `5xx` o timeout | Dependencia o red no disponible. | Aplicar backoff y reintentar la misma identidad despues de corregir la causa. |
+
+Un control plane debe persistir su solicitud y su estado antes de llamar al
+provisionador. El patron recomendado es outbox/inbox + workflow durable:
+confirmar la solicitud localmente, hacer la llamada remota desde un worker y
+reintentar con el mismo `tenantId`, `resourceKey` y correlacion. No usar una
+transaccion distribuida entre la base de control y SQL Server.
+
+Si una base existe pero se perdio la credencial entregada por `201`, no se puede
+recuperar desde el endpoint de listado ni se debe repetir `POST` esperando una
+password nueva. Ejecutar una rotacion de credencial o un procedimiento de
+reprovisionamiento administrado, con backup y auditoria.
