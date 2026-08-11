@@ -78,4 +78,10 @@
     <None Include="Tests\**\*" />
   </ItemGroup>
 
+  <!-- Excluir TenantDbProvisioner (proyecto separado) -->
+  <ItemGroup>
+    <Compile Remove="TenantDbProvisioner\**\*.cs" />
+    <None Include="TenantDbProvisioner\**\*" />
+  </ItemGroup>
+
 </Project>

@@ -73,7 +73,7 @@
 - ⚡ **Alto Rendimiento**: 3 motores HTTP intercambiables (HttpListener, HttpSys, IOCP), 5 hardware profiles auto-detectados, pooling, particionamiento por prioridad
 - 🔍 **Observabilidad Avanzada**: Logging estructurado por categoría, distributed tracing, métricas en tiempo real, circuit breaker, health checks
 - 🚦 **Rate Limiting Inteligente**: Sliding window por IP/endpoint, burst control, perfiles por cliente, herencia de políticas
-- 🌐 **Multi-Tenant**: Estrategias por API Key, Header, Subdominio; configuración aislada por tenant
+- 🌐 **Multi-Tenant**: Estrategias por API Key, Header, Subdominio; configuración aislada por tenant; **[TenantDbProvisioner](TenantDbProvisioner/)** para aprovisionamiento de DBs por tenant
 - 🎛️ **CPanel de Administración**: WAF, eventos real-time (Console/SSE/Webhook/Email), gestión de WAF, tenants, contratos, status
 - 📊 **Validación Estática**: Roslyn Analyzers (FAPI001-FAPI041) validan políticas en compile-time
 - 🧪 **Testing Completo**: StressTestClient (10K+ RPS), Playwright E2E, validación de scripts PowerShell
@@ -1768,6 +1768,7 @@ internal class MyCustomHandlers
 - 🧪 **[Tests de Validación](Testers%20feactures/)**: Suite de tests para validar implementación
 - ⚙️ **[Configuración](appsettings.json)**: Archivo de configuración principal
 - 🛡️ **[Políticas de Seguridad](Core/Validation/)**: Validadores de políticas jerárquicas
+- 🗄️ **[TenantDbProvisioner](TenantDbProvisioner/)**: Microservicio REST de aprovisionamiento de bases de datos multi-tenant para SQL Server
 
 ### 💡 **Contribuir al Proyecto**
 

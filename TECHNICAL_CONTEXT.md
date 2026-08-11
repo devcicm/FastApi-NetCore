@@ -128,6 +128,19 @@ FastApi-NetCore/
 │   └── Scripts/
 │       └── Advanced-ValidateGlobalPolicies.ps1 # Script de validación MSBuild
 │
+├── TenantDbProvisioner/                     # Microservicio de aprovisionamiento DB multi-tenant
+│   ├── Core/
+│   │   ├── TenantDatabaseProvisioner.cs    # Lógica de aprovisionamiento SQL
+│   │   ├── TenantDatabaseProvisioningOptions.cs
+│   │   └── TenantDatabaseProvisioningModels.cs
+│   └── Program.cs                          # Entry point + WebApplicationFactory
+│
+├── Tests/
+│   └── Provisioner.Integration/             # Tests de integración del provisioner
+│       ├── TenantDbProvisionerFixture.cs   # Fixture con WebApplicationFactory
+│       ├── TenantDatabaseProvisionerTests.cs # Suite de tests
+│       └── setup.sql                       # Setup idempotente de SQL
+│
 └── Program.cs                               # Punto de entrada
 ```
 
