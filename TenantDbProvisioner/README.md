@@ -96,3 +96,9 @@ dotnet test Tests\Provisioner.Integration\Tests.Provisioner.Integration.csproj
 
 La guia reproducible, incluyendo validacion y rollback, esta en
 [`DEPLOYMENT.md`](DEPLOYMENT.md).
+
+## Diseno tecnico
+
+El contrato, middleware, controles de seguridad, idempotencia, compensacion y
+limitaciones de portabilidad se documentan en
+[FEATURE_TENANT_DATABASE_PROVISIONING.md](FEATURE_TENANT_DATABASE_PROVISIONING.md).
