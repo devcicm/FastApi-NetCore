@@ -1791,3 +1791,7 @@ Este proyecto está licenciado bajo la [Licencia MIT](LICENSE) - ver el archivo 
 🐛 **¿Encontraste un bug?** [Reporta un issue](https://github.com/devcicm/FastApi-NetCore/issues)
 
 💬 **¿Tienes preguntas?** [Inicia una discusión](https://github.com/devcicm/FastApi-NetCore/discussions)
+
+## Tenant Database Provisioning
+
+La implementacion tecnica del provisionador SQL multi-tenant esta en [TenantDbProvisioner](TenantDbProvisioner/README.md). El procedimiento de release reversible esta en [TenantDbProvisioner/DEPLOYMENT.md](TenantDbProvisioner/DEPLOYMENT.md).
