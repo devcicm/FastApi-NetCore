@@ -1,14 +1,5 @@
+using System;
+
 namespace VCloud.TenantDbProvisioner.Core;
 
-public class TenantDatabaseResponse
-{
-    public string TenantId { get; set; } = string.Empty;
-    public string DatabaseName { get; set; } = string.Empty;
-    public string DatabasePrefix { get; set; } = string.Empty;
-    public string DatabaseRole { get; set; } = string.Empty;
-    public string Status { get; set; } = string.Empty;
-    public DateTime RequestedAt { get; set; }
-    public DateTime? ReadyAt { get; set; }
-    public DateTime? CreatedAt { get; set; }
-    public string? FailureReason { get; set; }
-}
+public sealed record TenantDatabaseResponse(long DatabaseId, string TenantId, string ResourceKey, string DatabaseRole, string DatabaseName, string Host, int Port, string Username, string Password, string ConnectionString, DateTimeOffset CreatedAt);
