@@ -508,7 +508,17 @@ namespace FastApi_NetCore.Core.Storage
                 _valueSize = Marshal.SizeOf<TValue>();
                 
                 var totalSize = capacity * (_keySize + _valueSize);
-                _ = Task.Run(async () => await _manager.GetOrCreateDataStoreAsync(_storeName, totalSize));
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await _manager.GetOrCreateDataStoreAsync(_storeName, totalSize);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[MEMORY-MAPPED] Failed to initialize cache '{_storeName}': {ex.Message}");
+                    }
+                });
             }
 
             public async Task<bool> TrySetAsync(TKey key, TValue value, CancellationToken cancellationToken = default)
@@ -557,7 +567,17 @@ namespace FastApi_NetCore.Core.Storage
                 _itemSize = Marshal.SizeOf<T>();
                 
                 var totalSize = capacity * _itemSize + 64; // Extra space for metadata
-                _ = Task.Run(async () => await _manager.GetOrCreateDataStoreAsync(_storeName, totalSize));
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await _manager.GetOrCreateDataStoreAsync(_storeName, totalSize);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[MEMORY-MAPPED] Failed to initialize buffer '{_storeName}': {ex.Message}");
+                    }
+                });
             }
 
             public async Task<bool> TryEnqueueAsync(T item, CancellationToken cancellationToken = default)
